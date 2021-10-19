@@ -1,6 +1,8 @@
 #include <SPI.h>
+#include <Wire.h>
 #include <LoRa.h>
 #include <SoftwareSerial.h>
+#include "SHTSensor.h"
 
 // Lora Config Pins
 #define ss 5
@@ -9,6 +11,9 @@
 
 static const int RXPin = 4, TXPin = 3;
 static const int pollingFrequency = 2500; // ms
+
+// Temp / Humidity Sensor
+SHTSensor sht;
 
 // Particle Sensor Serial
 SoftwareSerial pmsSerial(2, 3);
@@ -19,8 +24,8 @@ byte destination = 0xFF;
 byte msgCount = 0;
 
 // Sensor Values - Temp / Humidity
-byte temperature;
-byte humidity;
+double temperature;
+double humidity;
 double avgTemperature = 0;
 double avgHumidity = 0;
 
@@ -49,6 +54,43 @@ struct pms5003data {
 struct pms5003data data;
 int eventCount = 0; //counts the loop, which iterates every second
 int secsToPost = 60; //number of seconds to wait - also the divisor for avg
+
+/**
+ * Setup Humidity / Temperature Sensor
+ */
+bool setupSHT() {
+  Wire.begin();
+
+  if (!sht.init()) {
+    Serial.println("[-] SHT Init Failed");
+    return false;
+  }
+  
+  sht.setAccuracy(SHTSensor::SHT_ACCURACY_MEDIUM);
+  return true;
+}
+
+double getTemperature() {
+  double t = -1;
+
+  if (sht.readSample()) {
+    t = sht.getTemperature();
+    temperature += t;
+  }
+
+  return t; // -1 on error TODO Make this better!
+}
+
+double getHumidity() {
+  double h = -1;
+
+  if (sht.readSample()) {
+    h = sht.getHumidity();
+    humidity += h;
+  }
+
+  return h; // -1 on error
+}
 
 bool setupLoRa() {
   LoRa.setPins(ss, rst, dio0);  
@@ -116,6 +158,9 @@ void setup() {
 
   pmsSerial.begin(9600); // Partical Sensor
 
+  // Setup Sensors
+  if (!setupSHT()) { while(1); } // Temp/Humidity - Die on Error
+
   // Setup LoRa
   //if (!setupLoRa()) { while(1); } // Die on error
 }
@@ -144,6 +189,10 @@ void loop() {
     Serial.print("Particles > 5.0um / 0.1L air:"); Serial.println(data.particles_50um);
     Serial.print("Particles > 10.0 um / 0.1L air:"); Serial.println(data.particles_100um);
     
+    Serial.println("---------------------------------------");
+    Serial.print("Temperature: "); Serial.println(getTemperature());
+    Serial.print("Humidity: "); Serial.println(getHumidity());
+
     eventCount++;
     Serial.println("-------------------" + String(eventCount) + "--------------------");
 
@@ -163,10 +212,16 @@ void loop() {
       avgPpm25 = ppm25 / secsToPost;
       avgPpm100 = ppm100 / secsToPost;
 
+      avgTemperature = temperature / secsToPost;
+      avgHumidity = humidity / secsToPost;
+
       // TODO Transmit Sensor Data
       Serial.print("Avg ppm10: "); Serial.println(avgPpm10);
       Serial.print("Avg ppm25: "); Serial.println(avgPpm25);
       Serial.print("Avg ppm100: "); Serial.println(avgPpm100);
+
+      Serial.print("Avg Temperature: "); Serial.println(avgTemperature);
+      Serial.print("Avg Humidity: "); Serial.println(avgHumidity);
 //      String outgoing = "Hello World!";
       
 //      LoRa.beginPacket();
@@ -183,6 +238,8 @@ void loop() {
       ppm10 = 0;
       ppm25 = 0;
       ppm100 = 0;
+      temperature = 0;
+      humidity = 0;
       
       eventCount = 0;
       Serial.println("---------------+++++-------------------");
