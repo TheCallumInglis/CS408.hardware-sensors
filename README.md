@@ -68,3 +68,23 @@
 | GND | GND     |
 | SCK |         |
 | SDA | D2      |
+
+
+# Pinout - Wemos D1 Perspective
+| Board | Physical  |	Component           |
+|-------|-----------|-----------------------|
+| D0    |	16      |	NSS LoRa            |
+| D1    | 	5       |	SCL SHT             |
+| D2    |	4       |	SDA SHT	            |
+| D3    |	0       |	RST LoRa            |
+| D4    |	2       |	TX Partical         |
+| D5    |	14      |	SCK LoRa            |
+| D6    |	12      |	MISO LoRa           |
+| D7    |	13      |	MOSI LoRa           |
+| D8    |	15      |	Dio0 LoRa           |
+| 3.3V	|   -	    |   LoRa, SHT	        |
+| 5.0V	|   -	    |   Partical            |
+| GND   |	-       |	Lora, SHT, Partical |
+| TX    |	1       |                       |
+| RX    |	3       |                       |
+

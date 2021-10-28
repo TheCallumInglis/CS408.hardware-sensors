@@ -5,9 +5,9 @@
 #include "SHTSensor.h"
 
 // Lora Config Pins
-#define ss 5
+#define ss 16 // Physical Pin 16 = D0 (Default is Physical Pin 5)
 #define rst 0
-#define dio0 4
+#define dio0 15 // Physical Pin 15 = D8 (Default is Physical Pin 4)
 
 static const int RXPin = 4, TXPin = 3;
 static const int pollingFrequency = 2500; // ms
@@ -53,7 +53,7 @@ struct pms5003data {
 
 struct pms5003data data;
 int eventCount = 0; //counts the loop, which iterates every second
-int secsToPost = 60; //number of seconds to wait - also the divisor for avg
+int secsToPost = 10; //number of seconds to wait - also the divisor for avg
 
 /**
  * Setup Humidity / Temperature Sensor
@@ -94,7 +94,7 @@ double getHumidity() {
 
 bool setupLoRa() {
   LoRa.setPins(ss, rst, dio0);  
-  if (!LoRa.begin(915E6)) {
+  if (!LoRa.begin(433E6)) {
     Serial.println("[-] Fatal. Starting LoRa failed!");
     return false;
   }
@@ -153,7 +153,9 @@ boolean readPMSdata(Stream *s) {
 }
 
 void setup() {
-  Serial.begin(9600); // Console Debug
+  delay(1000);
+  
+  Serial.begin(115200); // Console Debug
   Serial.println("[+] Transmitter Node");
 
   pmsSerial.begin(9600); // Partical Sensor
@@ -162,7 +164,7 @@ void setup() {
   if (!setupSHT()) { while(1); } // Temp/Humidity - Die on Error
 
   // Setup LoRa
-  //if (!setupLoRa()) { while(1); } // Die on error
+  if (!setupLoRa()) { while(1); } // Die on error
 }
 
 void loop() {
@@ -222,17 +224,21 @@ void loop() {
 
       Serial.print("Avg Temperature: "); Serial.println(avgTemperature);
       Serial.print("Avg Humidity: "); Serial.println(avgHumidity);
-//      String outgoing = "Hello World!";
       
-//      LoRa.beginPacket();
-      //LoRa.write(destination);
+      LoRa.beginPacket();
+      LoRa.print(avgPpm10); LoRa.print(',');
+      LoRa.print(avgPpm25); LoRa.print(',');
+      LoRa.print(avgPpm100); LoRa.print(',');
+      LoRa.print(avgTemperature); LoRa.print(',');
+      LoRa.print(avgHumidity);
+      
       //LoRa.write(localAddress);
 //      LoRa.write(msgCount);
       //LoRa.write(outgoing.length());
-//      LoRa.print(outgoing);
-//      LoRa.endPacket();
+      //LoRa.print(outgoing);
+      LoRa.endPacket();
     
-//      Serial.println("Packet Sent\n");
+      Serial.println("Packet Sent\n");
 
       // Reset Loop Values
       ppm10 = 0;

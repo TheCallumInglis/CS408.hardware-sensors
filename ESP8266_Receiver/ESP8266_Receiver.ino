@@ -1,5 +1,6 @@
 #include <SPI.h>
 #include <LoRa.h>
+#include <string>
 #include <ESP8266WiFi.h>
 #include ".\secrets.h"
 
@@ -33,7 +34,7 @@ byte ppm100; // TODO
 
 bool setupLoRa() {
   LoRa.setPins(ss, rst, dio0);  
-  if (!LoRa.begin(915E6)) {
+  if (!LoRa.begin(433E6)) {
     Serial.println("[-] Fatal. Starting LoRa failed!");
     return false;
   }
@@ -153,7 +154,9 @@ bool publishLogToAPI(char* sensorID, double temperature, double humidity, double
 }
 
 void setup() {
-  Serial.begin(9600);
+  delay(1000);
+  
+  Serial.begin(115200);
   Serial.println("[+] Receiver & API Gateway");
 
   // Setup LoRa
@@ -164,30 +167,55 @@ void setup() {
 }
 
 void loop() {
-  publishLogToAPI("1", 2, 3, 4, 5, 6, 7);
-  delay(5000);
+  //publishLogToAPI("1", 2, 3, 4, 5, 6, 7);
+  //delay(5000);
 
   // TODO Re-introduce LoRa receiver, call publishLogToAPI() with response data
-//  int packetSize = LoRa.parsePacket();
-//  if (packetSize) {
+  int packetSize = LoRa.parsePacket();
+  if (packetSize) {
 //    
 //    // received a packet
-//    Serial.println("********************************************");
-//    Serial.print("[+] Received packet '");
+    Serial.println("********************************************");
+    Serial.print("[+] Received packet '");
 //
 //    // read packet
-//    Serial.print("[+] Packet: ");
-//    Serial.println(LoRa.read());
+    //Serial.print("[+] Packet: ");
+    //Serial.println(LoRa.read());
+
+    //Serial.println("Avg PPM 1.0: " + LoRa.read());
+    //Serial.println("Avg PPM 2.5: " + LoRa.read());
+    //Serial.println("Avg PPM 10.0: " + LoRa.read());
+    //Serial.println("Avg Temp: " + LoRa.read());
+    //Serial.println("Avg Humidity: " + LoRa.read());
 //
-//    while (LoRa.available()) {
-//      Serial.print((char)LoRa.read());
+    String incoming = "";
+//    std::string incoming = "";
+
+//    String incoming = "";
+    while (LoRa.available()) {
+      incoming.concat((char)LoRa.read());
+//      std::string newVal = (char*) LoRa.read();
+
+//      incoming = incoming+newVal;
+    }
+    Serial.print(incoming);
+    //Serial.print(incoming.c_str());
+
+    // Deal with Message, delimiter is comma
+//    char* msg;
+//    msg = strtok(incoming, ",");
+//    while (msg != NULL) {
+//      printf("%s\n", msg);
+//      msg = strtok(NULL, ",");
 //    }
+//    
+    
 //
 //    // print RSSI of packet
-//    Serial.print("' with RSSI ");
-//    Serial.println(LoRa.packetRssi());
-//    Serial.println("");
-//  }
+    Serial.print("' with RSSI ");
+    Serial.println(LoRa.packetRssi());
+    Serial.println("");
+  }
 
   
   //int packetSize = LoRa.parsePacket();
