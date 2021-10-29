@@ -35,16 +35,50 @@
 import sys 
 from time import sleep
 sys.path.insert(0, '../')     
-   
+
 from SX127x.LoRa import *
 from SX127x.LoRaArgumentParser import LoRaArgumentParser
 from SX127x.board_config import BOARD
+
+import json
+
+DEBUG = False
 
 BOARD.setup()
 
 parser = LoRaArgumentParser("Continous LoRa receiver.")
 
+class SensorReading(object):
+    def __init__(self, sensor, data):
+        self.sensor = SensorModule(**sensor)
+        self.readings = SensorData(**data)
 
+class SensorModule(object):
+    def __init__(self, ID, samplePeriod):
+        self.sensorID = ID
+        self.samplePeriod = samplePeriod
+
+class SensorData(object):
+    def __init__(self, ppm, sht, co2):
+        self.ppm = SensorPPM(**ppm)
+        self.sht = SensorSHT(**sht)
+        self.co2 = SensorCo2(**co2)
+
+class SensorPPM(object):
+    def __init__(self, p10, p25, p100):
+        self.p10 = p10
+        self.p25 = p25
+        self.p100 = p100
+
+class SensorSHT(object):
+    def __init__(self, temperature, humidity):
+        self.temperature = temperature
+        self.humidity = humidity
+
+class SensorCo2(object):
+    def __init__(self, tmp):
+        self.tmp = "Coming Soon!"
+    
 class LoRaRcvCont(LoRa):
     def __init__(self, verbose=False):
         super(LoRaRcvCont, self).__init__(verbose)
@@ -52,16 +86,19 @@ class LoRaRcvCont(LoRa):
         self.set_dio_mapping([0] * 6)
 
     def on_rx_done(self):
-        BOARD.led_on()
-        print("\nRxDone")
+        if DEBUG:
+            print("\n[+] Rx Done")
+
         self.clear_irq_flags(RxDone=1)
         payload = self.read_payload(nocheck=True)
+
+        # Parse our data here!
         data = ''.join([chr(c) for c in payload])
-        print(data)
+        handleData(data)
+
         #print(bytes(payload).decode())
         self.set_mode(MODE.SLEEP)
         self.reset_ptr_rx()
-        BOARD.led_off()
         self.set_mode(MODE.RXCONT)
 
     def on_tx_done(self):
@@ -95,9 +132,30 @@ class LoRaRcvCont(LoRa):
             sleep(.5)
             rssi_value = self.get_rssi_value()
             status = self.get_modem_status()
-            sys.stdout.flush()
-            sys.stdout.write("\r%d %d %d" % (rssi_value, status['rx_ongoing'], status['modem_clear']))
 
+            if DEBUG:
+                sys.stdout.flush()
+                sys.stdout.write("\r%d %d %d" % (rssi_value, status['rx_ongoing'], status['modem_clear']))
+
+# Parse LoRa response, validate, save / transmit
+def handleData(data):
+    try:
+        parsed = json.loads(data)
+        p = SensorReading(**parsed)
+    except:
+        print("[-] Unable to Parse response, ignoring") # TODO Error handling, log increased error rates etc
+        return
+
+    # TODO Validate response is valid and non-corrupt
+
+    # Process response
+    print("Sensor ID: %s" % (p.sensor.sensorID))
+    print("\tPPM 10: %s" % p.readings.ppm.p10)
+    #SensorReading = SensorModule(parsed)
+    #sensorData = sensorData(parsed['sensorData'])
+
+    # TODO Send To API
+    
 
 lora = LoRaRcvCont(verbose=False)
 args = parser.parse_args(lora)
@@ -113,11 +171,8 @@ lora.set_pa_config(pa_select=1)
 #lora.set_pa_ramp(PA_RAMP.RAMP_50_us)
 #lora.set_agc_auto_on(True)
 
-print(lora)
+print("[+] Receiver & API Gateway")
 assert(lora.get_agc_auto_on() == 1)
-
-try: input("Press enter to start...")
-except: pass
 
 try:
     lora.start()

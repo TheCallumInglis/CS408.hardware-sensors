@@ -142,6 +142,20 @@ bool setupLoRa() {
   return true;
 }
 
+/* 
+ * Return ESP Module ID, based on MAC address
+ * Source: https://arduino.stackexchange.com/a/58678
+ */
+char* getSensorID() {
+  uint64_t chipid = ESP.getChipId();
+  uint16_t chip = (uint16_t)(chipid >> 32);
+  
+  char sensorID[50];
+  snprintf(sensorID, 50, "EMIEI-%04X%08X", chip, (uint32_t)chipid);
+  
+  return sensorID;
+}
+
 /**
  * Get data from PMS Partical Sensor
  * @param Stream s PMS Serial Connection
@@ -266,16 +280,26 @@ void loop() {
 
       // LORA SEND
       DynamicJsonDocument doc(1024);
-      doc["sensorID"] = "abc";
-      doc["samplePeriod"] = secsToPost;
 
-      JsonObject ppm = doc.createNestedObject("ppm");
-      ppm["10"] = avgPpm10;
-      ppm["25"] = avgPpm25;
-      ppm["100"] = avgPpm100;
+      JsonObject sensor = doc.createNestedObject("sensor");
+      sensor["ID"] = getSensorID();
+      sensor["samplePeriod"] = secsToPost;
 
-      doc["temperature"] = avgTemperature;
-      doc["humidity"] = avgHumidity;
+      JsonObject data = doc.createNestedObject("data");
+
+      JsonObject ppm = data.createNestedObject("ppm"); // Particulates
+      ppm["p10"] = avgPpm10;
+      ppm["p25"] = avgPpm25;
+      ppm["p100"] = avgPpm100;
+
+      JsonObject sht = data.createNestedObject("sht");  // Temp, Humidity
+      sht["temperature"] = avgTemperature;
+      sht["humidity"] = avgHumidity;
+
+      JsonObject co2 = data.createNestedObject("co2"); // Co2
+      co2["tmp"] = 0;
+
+      // TODO Include methods for error detection here
   
       LoRa.beginPacket();
       //LoRa.print(avgPpm10); LoRa.print(',');
