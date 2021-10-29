@@ -14,6 +14,7 @@
 | Unit | Cost | Description | Link |
 |------|------|-------------|------|
 | WeMos D1 Mini | £1.58 | Micro Controller | [Buy](https://www.aliexpress.com/item/1005001824235269.html) |
+| Raspberry Pi Model 4 | £x.xx | SBC | [Buy](TODO) |
 | RA-01 / RA-02 | £2.13 | 433MHz SX1278 LoRa Transceiver Modules | [Buy](https://www.aliexpress.com/item/32811847832.html) |
 | PMS5003 | £10.33 | Plantower Laser Air/Partical/Dust Sensor | [Buy](https://www.aliexpress.com/item/32944660534.html) | 
 | SHT30 | £1.23 | Temperature / Humidity Sensor | [Buy](https://www.aliexpress.com/item/4001176687785.html) |
@@ -88,3 +89,15 @@
 | TX    |	1       |                       |
 | RX    |	3       |                       |
 
+# Pinout - Raspberry Pi Perspective
+- N.B. Using Physical Pin Numbering
+
+| Raspberry Pi (Physical) | Component | Component Pin |
+|--------------------|-----------|---------------|
+| 3.3V | LoRa SX1278 | 3.3V |
+| GND  | LoRa SX1278 | GND  |
+| 15 | LoRa SX1278 | Dio0 |
+| 23 | LoRa SX1278 | SCK  |
+| 24 | LoRa SX1278 | NSS  |
+| 21 | LoRa SX1278 | MISO |
+| 19 | LoRa SX1278 | MOSI |

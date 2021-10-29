@@ -1,14 +1,50 @@
+/*  =========================================================================================
+ *   
+ *    CS408 Environmental Monitoring Independent of Existing Infrastructure
+ *    Copyright (C) 2021 Callum Inglis
+ *
+ *    This program is free software; you can redistribute it and/or modify
+ *    it under the terms of the GNU General Public License as published by
+ *    the Free Software Foundation; either version 2 of the License, or
+ *    (at your option) any later version.
+ *    
+ *    This program is distributed in the hope that it will be useful,
+ *    but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *    GNU General Public License for more details.
+ *    
+ *    You should have received a copy of the GNU General Public License along
+ *    with this program; if not, write to the Free Software Foundation, Inc.,
+ *    51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ *    
+ *    Contact: Callum.Inglis.2018(at)uni.strath.ac.uk
+ *    
+ *  =========================================================================================
+ *    
+ *  Libraries Used
+ *    ArduinoJson v6 Library - https://arduinojson.org/v6/doc/ (https://github.com/sandeepmistry/arduino-LoRa/blob/master/LICENSE)
+ *    LoRa Library - https://github.com/sandeepmistry/arduino-LoRa/blob/master/API.md (https://github.com/bblanchon/ArduinoJson/blob/6.x/LICENSE.md)
+ *    SHTSensor - https://github.com/Sensirion/arduino-sht (https://github.com/Sensirion/arduino-sht/blob/master/LICENSE)
+ *
+ *  =========================================================================================
+ */
+
 #include <SPI.h>
 #include <Wire.h>
 #include <LoRa.h>
 #include <SoftwareSerial.h>
+#include <ArduinoJson.h>
 #include "SHTSensor.h"
 
-// Lora Config Pins
+// Lora Config
 #define ss 16 // Physical Pin 16 = D0 (Default is Physical Pin 5)
 #define rst 0
 #define dio0 15 // Physical Pin 15 = D8 (Default is Physical Pin 4)
+static const int loraSpreadingFactor = 7;
+static const int loraSignalBandwidth = 125E3;
+static const int loraFrequency = 433E6;
 
+// Serial PMS Config
 static const int RXPin = 4, TXPin = 3;
 static const int pollingFrequency = 2500; // ms
 
@@ -53,7 +89,7 @@ struct pms5003data {
 
 struct pms5003data data;
 int eventCount = 0; //counts the loop, which iterates every second
-int secsToPost = 10; //number of seconds to wait - also the divisor for avg
+int secsToPost = 1; //number of seconds to wait - also the divisor for avg
 
 /**
  * Setup Humidity / Temperature Sensor
@@ -94,10 +130,13 @@ double getHumidity() {
 
 bool setupLoRa() {
   LoRa.setPins(ss, rst, dio0);  
-  if (!LoRa.begin(433E6)) {
+  if (!LoRa.begin(loraFrequency)) {
     Serial.println("[-] Fatal. Starting LoRa failed!");
     return false;
   }
+
+  LoRa.setSpreadingFactor(loraSpreadingFactor);
+  LoRa.setSignalBandwidth(loraSignalBandwidth);
 
   Serial.println("[+] LoRa Initialized OK!");
   return true;
@@ -224,18 +263,32 @@ void loop() {
 
       Serial.print("Avg Temperature: "); Serial.println(avgTemperature);
       Serial.print("Avg Humidity: "); Serial.println(avgHumidity);
-      
+
+      // LORA SEND
+      DynamicJsonDocument doc(1024);
+      doc["sensorID"] = "abc";
+      doc["samplePeriod"] = secsToPost;
+
+      JsonObject ppm = doc.createNestedObject("ppm");
+      ppm["10"] = avgPpm10;
+      ppm["25"] = avgPpm25;
+      ppm["100"] = avgPpm100;
+
+      doc["temperature"] = avgTemperature;
+      doc["humidity"] = avgHumidity;
+  
       LoRa.beginPacket();
-      LoRa.print(avgPpm10); LoRa.print(',');
-      LoRa.print(avgPpm25); LoRa.print(',');
-      LoRa.print(avgPpm100); LoRa.print(',');
-      LoRa.print(avgTemperature); LoRa.print(',');
-      LoRa.print(avgHumidity);
+      //LoRa.print(avgPpm10); LoRa.print(',');
+      //LoRa.print(avgPpm25); LoRa.print(',');
+      //LoRa.print(avgPpm100); LoRa.print(',');
+      //LoRa.print(avgTemperature); LoRa.print(',');
+      //LoRa.print(avgHumidity);
       
       //LoRa.write(localAddress);
 //      LoRa.write(msgCount);
       //LoRa.write(outgoing.length());
       //LoRa.print(outgoing);
+      serializeJson(doc, LoRa);
       LoRa.endPacket();
     
       Serial.println("Packet Sent\n");
