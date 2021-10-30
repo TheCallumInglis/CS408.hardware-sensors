@@ -89,7 +89,7 @@ struct pms5003data {
 
 struct pms5003data data;
 int eventCount = 0; //counts the loop, which iterates every second
-int secsToPost = 1; //number of seconds to wait - also the divisor for avg
+int secsToPost = 5; //number of seconds to wait - also the divisor for avg
 
 /**
  * Setup Humidity / Temperature Sensor
@@ -146,7 +146,7 @@ bool setupLoRa() {
  * Return ESP Module ID, based on MAC address
  * Source: https://arduino.stackexchange.com/a/58678
  */
-char* getSensorID() {
+char* getSensorUID() {
   uint64_t chipid = ESP.getChipId();
   uint16_t chip = (uint16_t)(chipid >> 32);
   
@@ -281,9 +281,9 @@ void loop() {
       // LORA SEND
       DynamicJsonDocument doc(1024);
 
-      JsonObject sensor = doc.createNestedObject("sensor");
-      sensor["ID"] = getSensorID();
-      sensor["samplePeriod"] = secsToPost;
+      JsonObject metadata = doc.createNestedObject("sensorMetadata");
+      metadata["uid"] = getSensorUID();
+      metadata["samplePeriod"] = secsToPost;
 
       JsonObject data = doc.createNestedObject("data");
 
