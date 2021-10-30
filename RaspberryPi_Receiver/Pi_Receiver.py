@@ -33,51 +33,66 @@
 # Usage: python Pi_Receiver.py -f 433 -b BW125 -s 7
 
 import sys 
-from time import sleep
 sys.path.insert(0, '../')     
+
+from time import sleep, time
+import json
+import requests # pip3 install requests
 
 from SX127x.LoRa import *
 from SX127x.LoRaArgumentParser import LoRaArgumentParser
 from SX127x.board_config import BOARD
 
-import json
-
-DEBUG = False
+DEBUG = 1
+API_URL = "http://environmental-monitoring.int.4oh4.co/api"
 
 BOARD.setup()
 
 parser = LoRaArgumentParser("Continous LoRa receiver.")
 
-class SensorReading(object):
-    def __init__(self, sensor, data):
-        self.sensor = SensorModule(**sensor)
-        self.readings = SensorData(**data)
+class SensorResponse(object):
+    def __init__(self, sensorMetadata, data):
+        self.sensorMetadata = SensorMetadata(**sensorMetadata)
+        self.sensorReading = SensorReading(**data)
 
-class SensorModule(object):
-    def __init__(self, ID, samplePeriod):
-        self.sensorID = ID
+    # Python Object to JSON Object
+    def ToJson(self):
+        return json.dumps(self, default=lambda o: o.__dict__, sort_keys=True, indent=4)
+
+    def sendToApi(self):
+        headers = {'Content-Type': 'Application/json'}
+        response = requests.post(API_URL + '/sensor/reading', data=self.ToJson(), headers=headers, verify=False) # Using self signed cert for now, sort later!
+        if DEBUG > 0:
+            print(response)
+        return
+
+class SensorMetadata(object):
+    def __init__(self, uid, samplePeriod):
+        self.uid = uid
         self.samplePeriod = samplePeriod
+        self.sampleTime = round(time())
 
-class SensorData(object):
+class SensorReading(object):
     def __init__(self, ppm, sht, co2):
-        self.ppm = SensorPPM(**ppm)
-        self.sht = SensorSHT(**sht)
-        self.co2 = SensorCo2(**co2)
+        self.ppm = PPM(**ppm)
+        self.sht = SHT(**sht)
+        self.co2 = Co2(**co2)
 
-class SensorPPM(object):
+class PPM(object):
     def __init__(self, p10, p25, p100):
         self.p10 = p10
         self.p25 = p25
         self.p100 = p100
 
-class SensorSHT(object):
+class SHT(object):
     def __init__(self, temperature, humidity):
         self.temperature = temperature
         self.humidity = humidity
 
-class SensorCo2(object):
+class Co2(object):
     def __init__(self, tmp):
         self.tmp = "Coming Soon!"
+
     
 class LoRaRcvCont(LoRa):
     def __init__(self, verbose=False):
@@ -86,7 +101,7 @@ class LoRaRcvCont(LoRa):
         self.set_dio_mapping([0] * 6)
 
     def on_rx_done(self):
-        if DEBUG:
+        if DEBUG > 1:
             print("\n[+] Rx Done")
 
         self.clear_irq_flags(RxDone=1)
@@ -133,7 +148,7 @@ class LoRaRcvCont(LoRa):
             rssi_value = self.get_rssi_value()
             status = self.get_modem_status()
 
-            if DEBUG:
+            if DEBUG > 1:
                 sys.stdout.flush()
                 sys.stdout.write("\r%d %d %d" % (rssi_value, status['rx_ongoing'], status['modem_clear']))
 
@@ -141,20 +156,24 @@ class LoRaRcvCont(LoRa):
 def handleData(data):
     try:
         parsed = json.loads(data)
-        p = SensorReading(**parsed)
-    except:
+        p = SensorResponse(**parsed)
+    except Exception as e:
         print("[-] Unable to Parse response, ignoring") # TODO Error handling, log increased error rates etc
+        if DEBUG > 1:
+            print("\tE: %e" % e)
         return
 
     # TODO Validate response is valid and non-corrupt
 
     # Process response
-    print("Sensor ID: %s" % (p.sensor.sensorID))
-    print("\tPPM 10: %s" % p.readings.ppm.p10)
+    print("Sensor ID: %s" % (p.sensorMetadata.uid))
+    print("\tPPM 10: %s" % p.sensorReading.ppm.p10)
     #SensorReading = SensorModule(parsed)
     #sensorData = sensorData(parsed['sensorData'])
 
     # TODO Send To API
+    p.sendToApi()
+    print(p.ToJson())
     
 
 lora = LoRaRcvCont(verbose=False)
