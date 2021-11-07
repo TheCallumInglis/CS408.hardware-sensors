@@ -54,9 +54,10 @@ SHTSensor sht;
 SoftwareSerial pmsSerial(2, 3);
 
 // LoRa Message Tracking
+String sensorID = "";
 byte localAddress = 0xBB;
 byte destination = 0xFF;
-byte msgCount = 0;
+uint32_t msgCount = 0;
 
 // Sensor Values - Temp / Humidity
 double temperature;
@@ -147,13 +148,18 @@ bool setupLoRa() {
 /* 
  * Return ESP Module ID, based on MAC address
  * Source: https://arduino.stackexchange.com/a/58678
+ * 
+ * 2021-11-07 - This method proved unreliable, switched to casting ESP.getChipID() as a string instead
  */
-char* getSensorUID() {
-  uint64_t chipid = ESP.getChipId();
-  uint16_t chip = (uint16_t)(chipid >> 32);
-  
-  char sensorID[50];
-  snprintf(sensorID, 50, "EMIEI-%04X%08X", chip, (uint32_t)chipid);
+String getSensorUID() {
+//  uint64_t chipid = ESP.getChipId();
+//  uint16_t chip = (uint16_t)(chipid >> 32);
+//  
+//  char sensorID[23];
+//  snprintf(sensorID, 23, "EMIEI-%04X%08X", chip, (uint32_t)chipid);
+
+  String sensorID = "EMIEI-";
+  sensorID.concat(String(ESP.getChipId()));
   
   return sensorID;
 }
@@ -233,6 +239,8 @@ void setup() {
   Serial.begin(115200); // Console Debug
   Serial.println("[+] Transmitter Node");
 
+  sensorID = getSensorUID();
+
   pmsSerial.begin(9600); // Partical Sensor
 
   // Setup Sensors
@@ -281,12 +289,15 @@ void loop() {
       Serial.print("Avg Temperature: "); Serial.println(avgTemperature);
       Serial.print("Avg Humidity: "); Serial.println(avgHumidity);
 
+      Serial.print("Chip ID: "); Serial.println(sensorID);
+
 
       // LORA SEND
-      DynamicJsonDocument doc(1024);
+      DynamicJsonDocument doc(2048);
 
       JsonObject metadata = doc.createNestedObject("sensorMetadata");
-      metadata["uid"] = getSensorUID();
+      metadata["uid"] = sensorID;
+      metadata["messageID"] = msgCount;
       metadata["samplePeriod"] = sendAfterPolls; // TODO: Multiply by poll duration!
 
       JsonObject data = doc.createNestedObject("data");
@@ -309,6 +320,32 @@ void loop() {
         Serial.println("[-] Failed to send packet\n");
       }
 
+      // TODO Wait for reply
+      int i = 3000;
+      int j = 0;
+      String incoming = "";
+      
+      while (j < i) {
+        
+        int packetSize = LoRa.parsePacket();
+        if (packetSize) {
+          while (LoRa.available()) {
+            incoming.concat((char)LoRa.read());
+          }
+
+          // TODO Parse response to JSON, check if matches device & message ID
+          Serial.print("Inbound!: \n");
+          Serial.print(incoming);
+          break;
+        }
+
+        j+=10;
+        delay(10);
+
+        // TODO If no response then consider not delivered
+      }
+      Serial.print("\n");
+
       // Reset Loop Values
       ppm10 = 0;
       ppm25 = 0;
@@ -319,8 +356,9 @@ void loop() {
       pollEventCount = 0;
       Serial.println("---------------+++++-------------------");
     }
+
+    msgCount++;
   }
 
-  msgCount++;
   delay(pollingFrequency);
 }

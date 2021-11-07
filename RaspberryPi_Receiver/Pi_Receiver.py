@@ -38,10 +38,12 @@ sys.path.insert(0, '../')
 from time import sleep, time
 import json
 import requests # pip3 install requests
+import random
 
 from SX127x.LoRa import *
 from SX127x.LoRaArgumentParser import LoRaArgumentParser
 from SX127x.board_config import BOARD
+import SX127x.packer as packer
 
 DEBUG = 1
 API_URL = "http://environmental-monitoring.int.4oh4.co/api"
@@ -67,8 +69,9 @@ class SensorResponse(object):
         return
 
 class SensorMetadata(object):
-    def __init__(self, uid, samplePeriod):
+    def __init__(self, uid, messageID, samplePeriod):
         self.uid = uid
+        self.messageID = messageID
         self.samplePeriod = samplePeriod
         self.sampleTime = round(time())
 
@@ -93,10 +96,25 @@ class Co2(object):
     def __init__(self, tmp):
         self.tmp = "Coming Soon!"
 
-    
-class LoRaRcvCont(LoRa):
+class Reply():
+    ackStatus = False
+
+    def __init__(self, remoteSensorID, replyMsgID):
+        self.messageID = random.randrange(10000, 99999)  
+        self.gatewayUid = getserial()
+        self.remoteSensorID = remoteSensorID
+        self.replyMsgID = replyMsgID
+
+    def setAckStatus(self, ackStatus):
+        self.ackStatus = ackStatus
+
+    def ToJson(self):
+        return json.dumps(self, default=lambda o: o.__dict__, sort_keys=True, indent=4)
+
+class LoRaReceiver(LoRa):
     def __init__(self, verbose=False):
-        super(LoRaRcvCont, self).__init__(verbose)
+        super(LoRaReceiver, self).__init__(verbose)
+        self._id = "Base-01"
         self.set_mode(MODE.SLEEP)
         self.set_dio_mapping([0] * 6)
 
@@ -111,14 +129,17 @@ class LoRaRcvCont(LoRa):
         data = ''.join([chr(c) for c in payload])
         handleData(data)
 
-        #print(bytes(payload).decode())
-        self.set_mode(MODE.SLEEP)
         self.reset_ptr_rx()
         self.set_mode(MODE.RXCONT)
 
     def on_tx_done(self):
         print("\nTxDone")
-        print(self.get_irq_flags())
+        # set RX
+        self.set_dio_mapping([0,0,0,0,0,0])    # RX
+        sleep(1)
+        self.reset_ptr_rx()
+        self.set_mode(MODE.RXCONT)
+        self.clear_irq_flags(RxDone=1)
 
     def on_cad_done(self):
         print("\non_CadDone")
@@ -140,28 +161,53 @@ class LoRaRcvCont(LoRa):
         print("\non_FhssChangeChannel")
         print(self.get_irq_flags())
 
-    def start(self):
+    def receive(self):
         self.reset_ptr_rx()
         self.set_mode(MODE.RXCONT)
         while True:
-            sleep(.5)
-            rssi_value = self.get_rssi_value()
-            status = self.get_modem_status()
+            if (self.get_mode() == MODE.TX):
+                rssi_value = self.get_rssi_value()
+                status = self.get_modem_status()
 
-            if DEBUG > 1:
-                sys.stdout.flush()
-                sys.stdout.write("\r%d %d %d" % (rssi_value, status['rx_ongoing'], status['modem_clear']))
+                if DEBUG > 1:
+                    sys.stdout.flush()
+                    sys.stdout.write("\r%d %d %d" % (rssi_value, status['rx_ongoing'], status['modem_clear']))
+
+    def transmit(self, _payload):
+        global args
+        self.tx_counter = 0
+        self.write_payload(_payload)
+        self.set_mode(MODE.TX)
+
+# Source: https://www.raspberrypi-spy.co.uk/2012/09/getting-your-raspberry-pi-serial-number-using-python/
+def getserial():
+  # Extract serial from cpuinfo file
+  cpuserial = "0000000000000000"
+  try:
+    f = open('/proc/cpuinfo','r')
+    for line in f:
+      if line[0:6]=='Serial':
+        cpuserial = line[10:26]
+    f.close()
+  except:
+    cpuserial = "ERROR000000000"
+ 
+  return cpuserial
 
 # Parse LoRa response, validate, save / transmit
 def handleData(data):
     try:
         parsed = json.loads(data)
         p = SensorResponse(**parsed)
+
     except Exception as e:
         print("[-] Unable to Parse response, ignoring") # TODO Error handling, log increased error rates etc
         if DEBUG > 1:
             print("\tE: %e" % e)
         return
+
+    # TODO Transmit ACK
+    ackMsg(p)
 
     # TODO Validate response is valid and non-corrupt
 
@@ -176,32 +222,49 @@ def handleData(data):
     print(p.ToJson())
     
 
-lora = LoRaRcvCont(verbose=False)
-args = parser.parse_args(lora)
+# Upon succesfully receiving a message, send back an ack
+def ackMsg(sensorResponse):
+    data = Reply(sensorResponse.sensorMetadata.uid, sensorResponse.sensorMetadata.messageID)
+    data.setAckStatus(True)
 
-lora.set_mode(MODE.STDBY)
-lora.set_pa_config(pa_select=1)
-#lora.set_rx_crc(True)
-#lora.set_coding_rate(CODING_RATE.CR4_6)
-#lora.set_pa_config(max_power=0, output_power=0)
-#lora.set_lna_gain(GAIN.G1)
-#lora.set_implicit_header_mode(False)
-#lora.set_low_data_rate_optim(True)
-#lora.set_pa_ramp(PA_RAMP.RAMP_50_us)
-#lora.set_agc_auto_on(True)
+    print(data.ToJson())
 
+    _length, _payload = packer.Pack_Str( data.ToJson() )
+
+    payload = [int(hex(c), 0) for c in _payload]
+
+    loraReceiver.transmit(payload)
+    return
+
+# Setup Receiver
+loraReceiver = LoRaReceiver(verbose=False)
+args = parser.parse_args(loraReceiver)
+
+loraReceiver.set_mode(MODE.STDBY)
+loraReceiver.set_pa_config(pa_select=1)
+#loraReceiver.set_rx_crc(True)
+#loraReceiver.set_coding_rate(CODING_RATE.CR4_6)
+#loraReceiver.set_pa_config(max_power=0, output_power=0)
+#loraReceiver.set_lna_gain(GAIN.G1)
+#loraReceiver.set_implicit_header_mode(False)
+#loraReceiver.set_low_data_rate_optim(True)
+#loraReceiver.set_pa_ramp(PA_RAMP.RAMP_50_us)
+#loraReceiver.set_agc_auto_on(True)
+
+# Go Go Go!
 print("[+] Receiver & API Gateway")
-assert(lora.get_agc_auto_on() == 1)
+assert(loraReceiver.get_agc_auto_on() == 1)
 
 try:
-    lora.start()
+    loraReceiver.receive()
+
 except KeyboardInterrupt:
     sys.stdout.flush()
     print("")
     sys.stderr.write("KeyboardInterrupt\n")
+
 finally:
     sys.stdout.flush()
     print("")
-    lora.set_mode(MODE.SLEEP)
-    print(lora)
+    loraReceiver.set_mode(MODE.SLEEP)
     BOARD.teardown()
