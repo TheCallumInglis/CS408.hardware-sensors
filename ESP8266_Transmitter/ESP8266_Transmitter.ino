@@ -46,7 +46,6 @@ static const int loraFrequency = 433E6;
 
 // Serial PMS Config
 static const int RXPin = 4, TXPin = 3;
-static const int pollingFrequency = 2500; // ms
 
 // Temp / Humidity Sensor
 SHTSensor sht;
@@ -88,8 +87,11 @@ struct pms5003data {
 };
 
 struct pms5003data data;
-int eventCount = 0; //counts the loop, which iterates every second
-int secsToPost = 5; //number of seconds to wait - also the divisor for avg
+
+// Polling / Transmitting Config
+int pollingFrequency = 1000; // Polling Frequency, ms
+int pollEventCount = 0; // Number of times data has been sampled in this recording period
+int sendAfterPolls = 5; // Sample Period, after which Transmit Reading 
 
 /**
  * Setup Humidity / Temperature Sensor
@@ -205,6 +207,26 @@ boolean readPMSdata(Stream *s) {
   return true;
 }
 
+boolean transmitData(DynamicJsonDocument doc) {
+  // TODO Include methods for error detection here
+  
+    LoRa.beginPacket();
+    //LoRa.print(avgPpm10); LoRa.print(',');
+    //LoRa.print(avgPpm25); LoRa.print(',');
+    //LoRa.print(avgPpm100); LoRa.print(',');
+    //LoRa.print(avgTemperature); LoRa.print(',');
+    //LoRa.print(avgHumidity);
+    
+    //LoRa.write(localAddress);
+//      LoRa.write(msgCount);
+    //LoRa.write(outgoing.length());
+    //LoRa.print(outgoing);
+    serializeJson(doc, LoRa);
+    LoRa.endPacket();
+
+    return true;
+}
+
 void setup() {
   delay(1000);
   
@@ -223,6 +245,8 @@ void setup() {
 void loop() {
   // TODO Gather Sensor Data
   if (readPMSdata(&pmsSerial)) {
+    pollEventCount++;
+    
     Serial.println();
     Serial.println("---------------------------------------");
     Serial.println("Concentration Units (standard)");
@@ -230,45 +254,24 @@ void loop() {
     Serial.print("\t\tPM 2.5: "); Serial.print(data.pm25_standard);
     Serial.print("\t\tPM 10: "); Serial.println(data.pm100_standard);
     
-    Serial.println("---------------------------------------");
-    Serial.println("Concentration Units (environmental)");
-    Serial.print("PM 1.0: "); Serial.print(data.pm10_env);
-    Serial.print("\t\tPM 2.5: "); Serial.print(data.pm25_env);
-    Serial.print("\t\tPM 10: "); Serial.println(data.pm100_env);
-    
-    Serial.println("---------------------------------------");
-    Serial.print("Particles > 0.3um / 0.1L air:"); Serial.println(data.particles_03um);
-    Serial.print("Particles > 0.5um / 0.1L air:"); Serial.println(data.particles_05um);
-    Serial.print("Particles > 1.0um / 0.1L air:"); Serial.println(data.particles_10um);
-    Serial.print("Particles > 2.5um / 0.1L air:"); Serial.println(data.particles_25um);
-    Serial.print("Particles > 5.0um / 0.1L air:"); Serial.println(data.particles_50um);
-    Serial.print("Particles > 10.0 um / 0.1L air:"); Serial.println(data.particles_100um);
-    
-    Serial.println("---------------------------------------");
-    Serial.print("Temperature: "); Serial.println(getTemperature());
-    Serial.print("Humidity: "); Serial.println(getHumidity());
+    Serial.print("Temp: "); Serial.print(getTemperature());
+    Serial.print("\t\tHumidity: "); Serial.println(getHumidity());
+    Serial.println("-------------------" + String(pollEventCount) + "--------------------");
 
-    eventCount++;
-    Serial.println("-------------------" + String(eventCount) + "--------------------");
-
-    // Choose Standard (_standard) or Environmental (_env)
+    // Add to Average
+    // Standard (_standard) or Environmental (_env)
     ppm10 = ppm10 + data.pm10_standard;
     ppm25 = ppm25 + data.pm25_standard;
     ppm100 = ppm100 + data.pm100_standard;
-    
-    //ppm10 = ppm10 + data.pm10_env;
-    //ppm25 = ppm25 + data.pm25_env;
-    //ppm100 = ppm100 + data.pm100_env;
 
-    
-    if (eventCount == secsToPost) {
+    if (pollEventCount == sendAfterPolls) {
       // Average Values over recording period
-      avgPpm10 = ppm10 / secsToPost;
-      avgPpm25 = ppm25 / secsToPost;
-      avgPpm100 = ppm100 / secsToPost;
+      avgPpm10 = ppm10 / sendAfterPolls;
+      avgPpm25 = ppm25 / sendAfterPolls;
+      avgPpm100 = ppm100 / sendAfterPolls;
 
-      avgTemperature = temperature / secsToPost;
-      avgHumidity = humidity / secsToPost;
+      avgTemperature = temperature / sendAfterPolls;
+      avgHumidity = humidity / sendAfterPolls;
 
       // TODO Transmit Sensor Data
       Serial.print("Avg ppm10: "); Serial.println(avgPpm10);
@@ -278,12 +281,13 @@ void loop() {
       Serial.print("Avg Temperature: "); Serial.println(avgTemperature);
       Serial.print("Avg Humidity: "); Serial.println(avgHumidity);
 
+
       // LORA SEND
       DynamicJsonDocument doc(1024);
 
       JsonObject metadata = doc.createNestedObject("sensorMetadata");
       metadata["uid"] = getSensorUID();
-      metadata["samplePeriod"] = secsToPost;
+      metadata["samplePeriod"] = sendAfterPolls; // TODO: Multiply by poll duration!
 
       JsonObject data = doc.createNestedObject("data");
 
@@ -299,23 +303,11 @@ void loop() {
       JsonObject co2 = data.createNestedObject("co2"); // Co2
       co2["tmp"] = 0;
 
-      // TODO Include methods for error detection here
-  
-      LoRa.beginPacket();
-      //LoRa.print(avgPpm10); LoRa.print(',');
-      //LoRa.print(avgPpm25); LoRa.print(',');
-      //LoRa.print(avgPpm100); LoRa.print(',');
-      //LoRa.print(avgTemperature); LoRa.print(',');
-      //LoRa.print(avgHumidity);
-      
-      //LoRa.write(localAddress);
-//      LoRa.write(msgCount);
-      //LoRa.write(outgoing.length());
-      //LoRa.print(outgoing);
-      serializeJson(doc, LoRa);
-      LoRa.endPacket();
-    
-      Serial.println("Packet Sent\n");
+      if (transmitData(doc)) {
+        Serial.println("Packet Sent\n");
+      } else {
+        Serial.println("[-] Failed to send packet\n");
+      }
 
       // Reset Loop Values
       ppm10 = 0;
@@ -324,11 +316,11 @@ void loop() {
       temperature = 0;
       humidity = 0;
       
-      eventCount = 0;
+      pollEventCount = 0;
       Serial.println("---------------+++++-------------------");
     }
   }
 
   msgCount++;
-  //delay(pollingFrequency);
+  delay(pollingFrequency);
 }
