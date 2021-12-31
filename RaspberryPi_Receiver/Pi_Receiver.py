@@ -32,6 +32,7 @@
 
 # Usage: python Pi_Receiver.py -f 433 -b BW125 -s 7
 
+from argparse import ArgumentError
 import sys 
 sys.path.insert(0, '../')     
 
@@ -51,6 +52,24 @@ API_URL = "http://environmental-monitoring.int.4oh4.co/api"
 BOARD.setup()
 
 parser = LoRaArgumentParser("Continous LoRa receiver.")
+
+# Recived from Sensors when they have data to send
+class RxHello(object):
+    def __init__(self, uid, reservationTime):
+        self.uid = uid
+        self.reservationTime = reservationTime
+        self.okToTransmit = False
+        self.txAuthID = None
+
+    def setOK(self, okToTransmit):
+        self.okToTransmit = okToTransmit
+
+    def setTxAuthID(self, txAuthID):
+        self.txAuthID = txAuthID
+
+    # Python Object to JSON Object
+    def ToJson(self):
+        return json.dumps(self, default=lambda o: o.__dict__, sort_keys=True, indent=4)
 
 class SensorResponse(object):
     def __init__(self, sensorMetadata, data):
@@ -194,34 +213,6 @@ def getserial():
  
   return cpuserial
 
-# Parse LoRa response, validate, save / transmit
-def handleData(data):
-    try:
-        parsed = json.loads(data)
-        p = SensorResponse(**parsed)
-
-    except Exception as e:
-        print("[-] Unable to Parse response, ignoring") # TODO Error handling, log increased error rates etc
-        if DEBUG > 1:
-            print("\tE: %e" % e)
-        return
-
-    # TODO Transmit ACK
-    ackMsg(p)
-
-    # TODO Validate response is valid and non-corrupt
-
-    # Process response
-    print("Sensor ID: %s" % (p.sensorMetadata.uid))
-    print("\tPPM 10: %s" % p.sensorReading.ppm.p10)
-    #SensorReading = SensorModule(parsed)
-    #sensorData = sensorData(parsed['sensorData'])
-
-    # TODO Send To API
-    p.sendToApi()
-    print(p.ToJson())
-    
-
 # Upon succesfully receiving a message, send back an ack
 def ackMsg(sensorResponse):
     data = Reply(sensorResponse.sensorMetadata.uid, sensorResponse.sensorMetadata.messageID)
@@ -235,6 +226,105 @@ def ackMsg(sensorResponse):
 
     loraReceiver.transmit(payload)
     return
+
+# When a sensor has data to transmit, it will send a TxHello. 
+# Pick up that message here and decide if we can accept the message at this time.
+def handleRxHello(data):
+    timeBegin = time()
+    print("\n[?] Try RX Hello!\nRaw data: %s" % data)
+
+    try:
+        rxHelloJson = json.loads(data)
+        rxHello = RxHello(**rxHelloJson)
+
+    except Exception as e:
+        print("[-] Not RX Hello\n")
+        return False
+
+    print("[+] RX Hello Confirmed!\n")
+    # TODO Check i'm not expecting any methods within rxHello.reservationTime seconds
+
+    # TODO Send "OK" + UID + TX_AUTH_ID
+    rxHello.setOK(True) # We are happy for this sensor to send it's data
+    rxHello.setTxAuthID(123)
+    print(rxHello.ToJson())
+
+    _length, _payload = packer.Pack_Str( rxHello.ToJson() ) # Send OK Back Back
+    payload = [int(hex(c), 0) for c in _payload]
+
+    loraReceiver.transmit(payload)
+    print("\n[+] RX Hello \"OK\" Reply Sent\n")
+
+    # Sleep until out transmit block expires (2 Seconds)
+    #sleep(2 - (time() - timeBegin))
+    sleep(0.2)
+    return True
+
+
+# handle SensorResponse data packet
+def handleSensorResponsePacket(data):
+    timeBegin = time()
+    print("\n[?] Try Sensor Response Data!\nRaw data: %s" % data)
+
+    try:
+        parsed = json.loads(data)
+        p = SensorResponse(**parsed)
+
+    except Exception as e:
+        print("\n[-] Unable to Parse response, ignoring") # TODO Error handling, log increased error rates etc
+        if DEBUG > 1:
+            print("\tE: %e" % e)
+        return False
+
+    print("[+] Sensor Response Data Confirmed!\n")
+    print(p.ToJson())
+
+    # TODO Validate response is valid and non-corrupt
+
+    # TODO Ack / process here
+
+    # TODO Transmit ACK
+    print("\n[+] Sending Sensor Response Ack")
+    ackMsg(p)
+    print("[+] Sensor Response Ack Sent\n")
+
+    # Process response
+    print("Sensor ID: %s \tPPM 10: %s\n" % (p.sensorMetadata.uid, p.sensorReading.ppm.p10))
+
+    # TODO Send To API
+    print("\n[+] Sending Data to API")
+    p.sendToApi()
+    print("[+] Data Sent to API\n")
+
+    # Sleep until out transmit block expires (2 Seconds)
+    #sleep(2 - (time() - timeBegin))
+    sleep(0.2)
+
+
+
+# Parse LoRa response, validate, save / transmit
+def handleData(data):
+    # Handle TxHello Transmission
+    #       Rx - "I've got data to send!" + UID (From Sensor)
+    #       If not expecting any messages, continue
+    #       Tx - "OK" + UID (Back to Sensor) + TX_Auth_ID
+    #
+    #       <Do not Tx for 2s>
+    if (handleRxHello(data)): # Handled all OK
+        return
+
+    # T-0   Rx - Packet + UID + Tx_Auth_ID (From Sensor)
+    #       Handle message, ack / nak appropriately
+    #       Tx - Ack + UID + Next_Send_Interval
+    #       Tx - Nak + UID
+    #
+    #       <Do not Tx for 3s>
+    if (handleSensorResponsePacket(data)):
+        return
+        
+
+    # T+3   Tx reserved window expires
+
 
 # Setup Receiver
 loraReceiver = LoRaReceiver(verbose=False)
