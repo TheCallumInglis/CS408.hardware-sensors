@@ -27,6 +27,9 @@
  *    SHTSensor - https://github.com/Sensirion/arduino-sht (https://github.com/Sensirion/arduino-sht/blob/master/LICENSE)
  *
  *  =========================================================================================
+ *  
+ *  Add board to Arduino IDE - http://arduino.esp8266.com/stable/package_esp8266com_index.json
+ *  
  */
 
 #include <TimeLib.h>
@@ -35,7 +38,7 @@
 #include <LoRa.h>
 #include <SoftwareSerial.h>
 #include <ArduinoJson.h>
-#include <base64.h>
+/* #include <base64.h> */
 #include "SHTSensor.h"
 
 // Debug / Polling / Transmitting Config
@@ -480,7 +483,7 @@ boolean transmitData(DynamicJsonDocument payload) {
   sendTxHello(msgCount);
 
   // Await TX Hello Auth - Expect: Timeout | Not Auth | Accept + Clear To Transmit
-  if (!listenForTxHelloAccept(TX_RESERVATION_TIME * 1.5, msgCount)) { 
+  if (!listenForTxHelloAccept(TX_RESERVATION_TIME * 2, msgCount)) { 
     return false; // Can't transmit just now, we will retry
   }
 
