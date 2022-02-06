@@ -283,8 +283,8 @@ def ackMsg(sensorResponse):
     # Retrieve up-to-date sensor config from API & Transmit back to sensor
     updated_sensor_config = API().getSensorConfig(sensorResponse.sensorMetadata.uid)
     if updated_sensor_config is not None:
-        data.updateConfigPollingFrequency(updated_sensor_config['txAfterNReadings'])
-        data.updateConfigTxAfterNReadings(updated_sensor_config['pollingFrequency'])
+        data.updateConfigPollingFrequency(updated_sensor_config['pollingFrequency'])
+        data.updateConfigTxAfterNReadings(updated_sensor_config['txAfterNReadings'])
 
     if DEBUG > 1:
         print(data.ToJson())
