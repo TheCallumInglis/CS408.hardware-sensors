@@ -120,8 +120,8 @@ class SHT(object):
         self.humidity = humidity
 
 class Co2(object):
-    def __init__(self, tmp):
-        self.tmp = "Coming Soon!"
+    def __init__(self, co2):
+        self.co2 = co2
 
 class API():
     def getSensorConfig(self, sensorUID):
@@ -165,9 +165,6 @@ class LoRaReceiver(LoRa):
         self.rxHelloQueue = RxHelloQueue() # Track transmission requests
 
     def on_rx_done(self):
-        ###if DEBUG > 1:
-        ###    print("\n[+] Rx Done")
-
         self.clear_irq_flags(RxDone=1)
         payload = self.read_payload(nocheck=True)
 
@@ -300,7 +297,6 @@ def ackMsg(sensorResponse):
 # When a sensor has data to transmit, it will send a TxHello. 
 # Pick up that message here and decide if we can accept the message at this time.
 def handleRxHello(rxHelloQueue, data):
-    timeBegin = time()
     print("\n[?] Check for RX Hello")
     if DEBUG > 1:
         print("\nRaw data: %s" % data)
@@ -340,7 +336,6 @@ def handleRxHello(rxHelloQueue, data):
 
 # handle SensorResponse data packet
 def handleSensorResponsePacket(data):
-    timeBegin = time()
     print("\n[?] Check for Sensor Response Data")
     if DEBUG > 1:
         print("\nRaw data: %s" % data)
