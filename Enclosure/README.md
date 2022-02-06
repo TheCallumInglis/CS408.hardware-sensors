@@ -8,7 +8,9 @@ You should have received a copy of the GNU General Public License along with thi
 
 Contact: Callum.Inglis.2018(at)uni.strath.ac.uk  
 ```
+
 <hr>
+
 ## Sensor Enclosure
 Designed around a Wemos D1 Mini, with PMS5003 particle sensor, SHT & SEN-CCS811 Co2 sensor
 - [View on Autodesk360](https://a360.co/3gr0dd9)   
@@ -16,6 +18,7 @@ Designed around a Wemos D1 Mini, with PMS5003 particle sensor, SHT & SEN-CCS811 
 - [STL - Top](stl/Sensor_Module_Lid.stl), [STL - Base](stl/Sensor_Module_Base.stl)  
 
 <hr>
+
 ## Gateway LoRa Enclosure
 Designed to enclose the LoRa SX1278 V1.0 module with soldered antenna. 
 
