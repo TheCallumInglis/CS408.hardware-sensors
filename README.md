@@ -37,8 +37,8 @@
 | GND   | GND	     |
 | 3.3V  | VCC 3.3V   |
 | RST   | D3	     |
-| D100  | D2	     |
-| NSS   | D1	     |
+| D100  | D8	     |
+| NSS   | D0	     |
 | MOSI  | D7	     |
 | MISO  | D6	     |
 | SCK   | D5	     |

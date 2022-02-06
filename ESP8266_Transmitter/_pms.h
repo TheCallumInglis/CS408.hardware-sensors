@@ -1,5 +1,6 @@
 /**
  * Get data from PMS Partical Sensor
+ *
  * @param Stream s PMS Serial Connection
  * @param pms5003data data struct data PMS sensor Data
  * @modifies struct data PMS Sensor Data
@@ -40,10 +41,12 @@ boolean readPMSdata(Stream *s, struct pms5003data *data) {
   // Struct it
   memcpy((void *)data, (void *)buffer_u16, 30);
  
-  if (sum != data->checksum) {
-    Serial.print("\n Checksum failure... ");
-    Serial.print("Expected: "); Serial.print(sum);
-    Serial.print(", Got: "); Serial.print(data->checksum);
+  if (sum != data->checksum) { // Checksum failed!
+    if (DEBUG) {
+        Serial.print("\n Checksum failure... ");
+        Serial.print("Expected: "); Serial.print(sum);
+        Serial.print(", Got: "); Serial.print(data->checksum);
+    }
     return false;
   }
 

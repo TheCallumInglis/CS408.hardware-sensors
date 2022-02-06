@@ -20,25 +20,22 @@ int TX_AFTER_N_READINGS = 10; // No. of samples, after which Transmit Avg Readin
 int POLLING_FREQUENCY = 10000; // ms Take value every POLLING_FREQUENCY ms
 
 // Lora Config
-#define ss 16 // Physical Pin 16 = D0 (Default is Physical Pin 5)
-#define rst 0
-#define dio0 15 // Physical Pin 15 = D8 (Default is Physical Pin 4)
-static const int loraSpreadingFactor = 7;
-static const int loraSignalBandwidth = 125E3;
-static const int loraFrequency = 433E6;
+#define LORA_SS 16      // Physical Pin 16 = D0 (Default is Physical Pin 5)
+#define LORA_RST 0      // Physical Pin 0  = D3
+#define LORA_DIO0 15    // Physical Pin 15 = D8 (Default is Physical Pin 4)
+#define LORA_SPREADING_FACTOR 7
+#define LORA_SIGNAL_BANDWIDTH 125E3
+#define LORA_FREQUENCY 433E6
 
 // LoRa Message Tracking
-String sensorID = "";
-byte localAddress = 0xBB;
-byte destination = 0xFF;
 uint32_t msgCount = 0; // Number of messages sent since startup
 
 // Partial Sensor Data
 struct pms5003data {
   uint16_t framelen;
-  int32_t pm10_standard, pm25_standard, pm100_standard;
-  int32_t pm10_env, pm25_env, pm100_env;
-  int32_t particles_03um, particles_05um, particles_10um, particles_25um, particles_50um, particles_100um;
+  uint32_t pm10_standard, pm25_standard, pm100_standard;
+  uint32_t pm10_env, pm25_env, pm100_env;
+  uint32_t particles_03um, particles_05um, particles_10um, particles_25um, particles_50um, particles_100um;
   uint16_t unused;
   uint16_t checksum;
 };

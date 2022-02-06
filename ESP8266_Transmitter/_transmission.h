@@ -45,7 +45,6 @@ void waitRandomDelay(int minSeconds = 0) {
  * @param payload JSON Payload to be send
  */
 void sendJsonPayloadWithLoRa(DynamicJsonDocument payload) {
-  Serial.println("[+] Transmit - Payload");
   LoRa.beginPacket();
   serializeJson(payload, LoRa);
   LoRa.endPacket();
@@ -58,11 +57,11 @@ void sendJsonPayloadWithLoRa(DynamicJsonDocument payload) {
  ********************************************/
 
 /**
- * Listen on Lora for other messages, returns true if no messages detected within [listenDuration] seconds
- * Use prior to transmissions to avoid interruption of other messages
+ * Listen on Lora RX for data packets, returns true if no messages detected within [listenDuration] seconds
+ * Use prior to transmissions to avoid interruption of messages already in transit
  *
- * @param int listenDuration How long to listen on Lora RX in Seconds
- * @returns boolean If messages detected within listenDuration  
+ * @param listenDuration  How long to listen on Lora RX in Seconds
+ * @returns               False if messages detected within listenDuration, true otherwise
  */
 boolean clearToSend(int listenDuration) {  
   int listenUntil = now() + listenDuration;
@@ -71,22 +70,23 @@ boolean clearToSend(int listenDuration) {
   while (listenUntil >= now()) {
     int packetSize = LoRa.parsePacket();
     
+    // Other message heard on Rx, infer that we can not transmit just now. 
     if (packetSize) {
-      Serial.println("[-] TX Busy - Not Clear To Send");
-      return false; // Other message heard on Rx, infer that we can not transmit just now. 
+      if (DEBUG) { Serial.println("[-] TX Busy - Not Clear To Send"); }
+      return false; 
     }
 
     delay(5);
   }
 
-  return true; // We didn't hear anything, so continue
+  return true; // We didn't hear anything, consider it safe to transmit
 }
 
 /**
  * Listen for messages on TX, expecting JSON
  * 
- * @param listenDuration How long to listen on Lora RX in Seconds
- * @return StaticJsonDocument|null RX Payload in JSON, null on timeout reached or error
+ * @param listenDuration  How long to listen on Lora RX in Seconds
+ * @return                RX Payload in JSON, null on timeout reached or error
  */
 StaticJsonDocument<1024> listenForAndConsumeMessage(int listenDuration) {
   int listenUntil = now() + listenDuration;
@@ -96,12 +96,12 @@ StaticJsonDocument<1024> listenForAndConsumeMessage(int listenDuration) {
   while (listenUntil >= now()) {
     int packetSize = LoRa.parsePacket();
 
-    if (!packetSize) {
+    if (!packetSize) { // We've not heard anything, brief pause, then re-check
       delay(3);
       continue;
     }
 
-    // Read in packet, ensure we only bring in anything after { and before } inclusive
+    // Read in packet, ensure we only bring in anything after { and before } inclusive (E.g. Json structure)
     String incoming = "";
     char temp;
     
@@ -111,7 +111,7 @@ StaticJsonDocument<1024> listenForAndConsumeMessage(int listenDuration) {
       if (incoming.length() == 0 && temp == '{') { // Opening {
         incoming = "{";
 
-      } else if (temp == '}') { // Closing } 
+      } else if (temp == '}') { // Closing } (Note: Imperfect solution, more complex json will not work with this code) 
         incoming.concat("}");
         break;
 
@@ -120,8 +120,8 @@ StaticJsonDocument<1024> listenForAndConsumeMessage(int listenDuration) {
       }
     }
 
-    Serial.println(incoming);
-    // Deserialize - TODO Error Handling https://arduinojson.org/v6/api/json/deserializejson/
+    if (DEBUG) { Serial.println(incoming); }
+
     deserializeJson(json, incoming);
     break;
   }
@@ -129,55 +129,58 @@ StaticJsonDocument<1024> listenForAndConsumeMessage(int listenDuration) {
   return json;
 }
 
-// TODO DOC
+/**
+ * After transmitting payload, listen for ack
+ *
+ * @param listenDuration  How long to listen for an ack (Seconds)
+ * @param messageID       ID of our transmission, validate ack corresponds
+ * @return                True on sucesful ack, false otherwise
+ */
 boolean listenForTxPayloadAccept(int listenDuration, int messageID) {
-  Serial.println("[.] Transmit - Payload - Listening for Ack");
+  if (DEBUG) { Serial.println("[.] Transmit - Payload - Listening for Ack"); }
 
   StaticJsonDocument<1024> json = listenForAndConsumeMessage(listenDuration);
 
   // Timeout, likely TX Payload was not recieved or ack got lost.
   if (json.isNull()) {
-    Serial.println("[-] Transmit - Payload - Ack Timeout Reached - Assuming Message Was Not Delivered\n\n");
+    if (DEBUG) { Serial.println("[-] Transmit - Payload - Ack Timeout Reached - Assuming Message Was Not Delivered\n\n"); }
     return false;
   }
 
+  // Extract fields
   const bool ackStatus = json["ackStatus"];
   const String authIsForUid = json["uid"];
   const int authIsForMessageID = json["replyMsgID"];
   const String gatewayUid = json["gatewayUid"];
-  
 
-  // Verify Sensor UID Match
-  if (authIsForUid == getSensorUID()
-      && authIsForMessageID == messageID) {
-
-    Serial.println("[+] Transmit - Payload - Ack Recieved: " + String(ackStatus) + "\n");
-    
-    if (ackStatus) {  // It all worked :)
-      // Check for any updated config values
-      const int newTxAfterNReadings = json["txAfterNReadings"];
-      if (newTxAfterNReadings != NULL && newTxAfterNReadings != TX_AFTER_N_READINGS) {
-        TX_AFTER_N_READINGS = newTxAfterNReadings;
-        Serial.println("[+] Tx After N Readings Updated, now: " + String(TX_AFTER_N_READINGS) + " samples");
-      }
-      
-      const int newPollingFrequency = json["pollingFrequency"];
-      if (newPollingFrequency != NULL && newPollingFrequency != POLLING_FREQUENCY) {
-        POLLING_FREQUENCY = newPollingFrequency;
-        Serial.println("[+] Polling Frequency Updated, now: " + String(POLLING_FREQUENCY) + "ms");
-      }
-      
-      return true; 
-    }
-
-    // TODO Retransmit, recover, etc
-    Serial.println("[-] Transmit - Payload - Ack Failed - TODO Setup Retransmission");
+  // Verify Sensor UID Match & Message ID
+  if (authIsForUid != getSensorUID() || authIsForMessageID != messageID) {
+    // TODO Else UID Mis-Match so we wait for next message
+    if (DEBUG) { Serial.println("[-] Transmit - Payload - Ack Message ID or Sensor ID Mis-Match"); }
     return false;
   }
-
-  // TODO Else UID Mis-Match so we wait for next message
-  Serial.println("[-] Transmit - Payload - Ack Message ID or Sensor ID Mis-Match");
-  return false;
+        
+  // Do we have a valid Ack?
+  if (DEBUG) { Serial.println("[+] Transmit - Payload - Ack Recieved: " + String(ackStatus) + "\n"); }
+  if (!ackStatus) { // Nack! We will re-transmit
+    if (DEBUG) { Serial.println("[-] Transmit - Payload - Ack Failed"); }
+    return false;
+  }
+    
+  // Transmission all ok! Check for any updated config values
+  const int newTxAfterNReadings = json["txAfterNReadings"];
+  if (newTxAfterNReadings != NULL && newTxAfterNReadings != TX_AFTER_N_READINGS) {
+    TX_AFTER_N_READINGS = newTxAfterNReadings;
+    if (DEBUG) { Serial.println("[+] Tx After N Readings Updated, now: " + String(TX_AFTER_N_READINGS) + " samples"); }
+  }
+  
+  const int newPollingFrequency = json["pollingFrequency"];
+  if (newPollingFrequency != NULL && newPollingFrequency != POLLING_FREQUENCY) {
+    POLLING_FREQUENCY = newPollingFrequency;
+    if (DEBUG) { Serial.println("[+] Polling Frequency Updated, now: " + String(POLLING_FREQUENCY) + "ms"); }
+  }
+  
+  return true;
 }
 
 
@@ -219,10 +222,11 @@ boolean listenForTxHelloAccept(int listenDuration, int messageID) {
 
   // Timeout, likely TX Hello was not recieved or ack got lost
   if (json.isNull()) {
-    Serial.println("[-] Transmit - \"Hello\" - Timeout while waiting for Clear to Send\n\n");
+    if (DEBUG) { Serial.println("[-] Transmit - \"Hello\" - Timeout while waiting for Clear to Send\n\n"); }
     return false;
   }
 
+  // Extract fields
   const bool okToTransmit = json["okTransmit"];
   const String authIsForUid = json["uid"];
   const int authIsForMessageID = json["messageID"];
@@ -261,90 +265,45 @@ boolean listenForTxHelloAccept(int listenDuration, int messageID) {
 
 
 
+/********************************************
+ *                Main Callable             *
+ ********************************************/
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-// TODO - Finish Acks & Naks
+/**
+ * Transmit JSON Payload with Json, validate response, update sensor config
+ *
+ * @param payload JSON Payload to transmit
+ * @return Result of transmission (True / False). False on error
+ */
 boolean transmitData(DynamicJsonDocument payload) {
 
-  // TODO MAX_RETRIES
-
-  // Listen for other communication
-  //    Rx - Listen for other messages, if no messages heard then continue
-  if (!clearToSend(0.5)) {
+  // Listen for other communication on RX, if nothing heard within specified time then continue
+  while (!clearToSend(0.5)) {
     waitRandomDelay(); // Wait for short time before retrying
-    while (!clearToSend(0.5)) { waitRandomDelay(); } // TODO MAX_TIMEOUT
   }
 
-  // Send TX Hello
-  sendTxHello(msgCount);
+
+  /* "HELLO" START */ 
+  sendTxHello(msgCount); // TX "Can i transmit?"
 
   // Await TX Hello Auth - Expect: Timeout | Not Auth | Accept + Clear To Transmit
   if (!listenForTxHelloAccept(TX_RESERVATION_TIME * 4, msgCount)) { 
     return false; // Can't transmit just now, we will retry
   }
+  /* "HELLO" END */
 
-  // Send TX Payload
-  sendJsonPayloadWithLoRa(payload);
+
+  /* Payload START */
+  if (DEBUG) { Serial.println("[+] Transmit - Payload"); }
+  sendJsonPayloadWithLoRa(payload); // TX Payload
 
   // Await TX Payload Ack - Expect: Timeout | Nack | Accept + Data Match
   if (!listenForTxPayloadAccept(2, msgCount)) {
-    return false; // TODO Ack Failed Setup a retry here!
+    return false; // Ack Failed, we will retry
   }
+  /* Payload END */
 
-  // TODO Update Sensor Config
 
-  // TODO Clear values & Continue
-  //resetCounters(); TODO
-  Serial.println("Packet Sent Succesfully\n");
-  Serial.println("---------------+++++-------------------");
-  msgCount++;
-
+  if (DEBUG) { Serial.println("Packet Sent Succesfully\n---------------+++++-------------------"); }
   return true;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

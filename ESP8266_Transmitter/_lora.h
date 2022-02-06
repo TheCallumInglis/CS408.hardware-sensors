@@ -1,12 +1,17 @@
+/**
+ * Setup LoRa module
+ * 
+ * @returns True on succesful initialisation
+ */
 bool setupLoRa() {
-  LoRa.setPins(ss, rst, dio0);  
-  if (!LoRa.begin(loraFrequency)) {
-    Serial.println("[-] Fatal. Starting LoRa failed!");
+  LoRa.setPins(LORA_SS, LORA_RST, LORA_DIO0);  
+  if (!LoRa.begin(LORA_FREQUENCY)) {
+    Serial.println("[-] LoRa Init failed!");
     return false;
   }
 
-  LoRa.setSpreadingFactor(loraSpreadingFactor);
-  LoRa.setSignalBandwidth(loraSignalBandwidth);
+  LoRa.setSpreadingFactor(LORA_SPREADING_FACTOR);
+  LoRa.setSignalBandwidth(LORA_SIGNAL_BANDWIDTH);
   LoRa.setTxPower(20);
 
   Serial.println("[+] LoRa Initialized OK!");
