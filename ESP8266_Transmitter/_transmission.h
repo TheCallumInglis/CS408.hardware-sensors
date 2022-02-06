@@ -155,7 +155,7 @@ boolean listenForTxPayloadAccept(int listenDuration, int messageID) {
 
   // Verify Sensor UID Match & Message ID
   if (authIsForUid != getSensorUID() || authIsForMessageID != messageID) {
-    // TODO Else UID Mis-Match so we wait for next message
+    // UID Mis-Match so we wait for next message
     if (DEBUG) { Serial.println("[-] Transmit - Payload - Ack Message ID or Sensor ID Mis-Match"); }
     return false;
   }
