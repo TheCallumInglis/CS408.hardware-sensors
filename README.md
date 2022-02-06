@@ -4,11 +4,13 @@
 **Transmitter** 
 - Gather data from sensors, send to gateway using LoRa
 - No internet connection required
+- CAD Files are provided... [View](Enclosure/README.md)
 
 **Receiver**
 - Collect data from transmitter nodes
 - Parse / verify and upload to project API
 - Either requires internet connection to function, or connection to network hosting the API, may look to allow fully offline/off-grid functionality going forwards
+- CAD Files are provided... [View](Enclosure/README.md)
 
 ## BOM - Field Sensors
 | Unit | Cost | Description | Link |
