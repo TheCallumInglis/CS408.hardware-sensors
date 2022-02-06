@@ -25,6 +25,7 @@
  *    ArduinoJson v6 Library - https://arduinojson.org/v6/doc/ (https://github.com/sandeepmistry/arduino-LoRa/blob/master/LICENSE)
  *    LoRa Library - https://github.com/sandeepmistry/arduino-LoRa/blob/master/API.md (https://github.com/bblanchon/ArduinoJson/blob/6.x/LICENSE.md)
  *    SHTSensor - https://github.com/Sensirion/arduino-sht (https://github.com/Sensirion/arduino-sht/blob/master/LICENSE)
+ *    CCS811 - https://wiki.keyestudio.com/KS0457_keyestudio_CCS811_Carbon_Dioxide_Air_Quality_Sensor
  *
  *  =========================================================================================
  *  
@@ -38,21 +39,30 @@
 #include <LoRa.h>
 #include <SoftwareSerial.h>
 #include <ArduinoJson.h>
-/* #include <base64.h> */
 #include "SHTSensor.h"
+#include <CCS811.h>
 
 // Debug / Polling / Transmitting Config
-#define DEBUG 1
+#define DEBUG 2
 #define MIN_RAND_DELAY 500 // ms
 #define MAX_RAND_DELAY 1250 // ms
 #define MAX_TRANSMISSION_RETRIES 5 // No. Retries before recordings new values then retry
 #define TX_RESERVATION_TIME 1 // How long do we require use of TX for sending packets? (Seconds)
+
+// Poor mans memory-contrained hashmap alternative. Store index of polled count for each sensor in pollEventCountPerSensor
+#define IDX_PPM10 0
+#define IDX_PPM25 1
+#define IDX_PPM100 2
+#define IDX_TEMPERATURE 3
+#define IDX_HUMIDITY 4
+#define IDX_CO2 5
 
 // Variable Values - May be updated by Gateway
 int TX_AFTER_N_READINGS = 4; // No. of samples, after which Transmit Avg Readings
 int POLLING_FREQUENCY = 30000; // ms Take value every POLLING_FREQUENCY ms
 
 int pollEventCount = 0; // Number of times data has been sampled in this recording period
+int pollEventCountPerSensor[6] = {0}; // Number of times each sensor has been polled in this recording period (Used for averaging values)
 
 // Lora Config
 #define ss 16 // Physical Pin 16 = D0 (Default is Physical Pin 5)
@@ -62,34 +72,32 @@ static const int loraSpreadingFactor = 7;
 static const int loraSignalBandwidth = 125E3;
 static const int loraFrequency = 433E6;
 
-// Serial PMS Config
-static const int RXPin = 4, TXPin = 3;
-
-// Temp / Humidity Sensor
-SHTSensor sht;
-
-// Particle Sensor Serial
-SoftwareSerial pmsSerial(2, 3);
-
 // LoRa Message Tracking
 String sensorID = "";
 byte localAddress = 0xBB;
 byte destination = 0xFF;
 uint32_t msgCount = 0;
 
+// Sensor Config
+static const int RXPin = 4, TXPin = 3; // Serial PMS Config
+SHTSensor sht; // Temp / Humidity Sensor
+SoftwareSerial pmsSerial(2, 3); // Particle Sensor Serial
+CCS811 co2Sensor; // CO2 Sensor
+
+// Immediate Sensor Data
 double temperature; // Sensor Values - Temp 
 double humidity;    // Sensor Values - Humidity
 double co2;         // Sensor Values - Co2
-uint32_t ppm10;     // Sensor Values - Particulate
-uint32_t ppm25;     // Sensor Values - Particulate
-uint32_t ppm100;    // Sensor Values - Particulate
+int32_t ppm10;     // Sensor Values - Particulate
+int32_t ppm25;     // Sensor Values - Particulate
+int32_t ppm100;    // Sensor Values - Particulate
 
 // Partial Sensor Data
 struct pms5003data {
   uint16_t framelen;
-  uint16_t pm10_standard, pm25_standard, pm100_standard;
-  uint16_t pm10_env, pm25_env, pm100_env;
-  uint16_t particles_03um, particles_05um, particles_10um, particles_25um, particles_50um, particles_100um;
+  int32_t pm10_standard, pm25_standard, pm100_standard;
+  int32_t pm10_env, pm25_env, pm100_env;
+  int32_t particles_03um, particles_05um, particles_10um, particles_25um, particles_50um, particles_100um;
   uint16_t unused;
   uint16_t checksum;
 };
@@ -132,10 +140,41 @@ double getHumidity() {
 }
 
 /**
- * TODO getCo2()
+ * Setup CO2 Sensor
+ */
+ bool setupCO2() {
+  if (co2Sensor.begin() != 0) {
+    Serial.println("[-] CO2 Init Failed");
+    return false;
+  }
+
+  /**
+   * @brief Set measurement cycle
+   * @param cycle:in typedef enum{
+   *                  eClosed,      //Idle (Measurements are disabled in this mode)
+   *                  eCycle_1s,    //Constant power mode, IAQ measurement every second
+   *                  eCycle_10s,   //Pulse heating mode IAQ measurement every 10 seconds
+   *                  eCycle_60s,   //Low power pulse heating mode IAQ measurement every 60 seconds
+   *                  eCycle_250ms  //Constant power mode, sensor measurement every 250ms
+   *                  }eCycle_t;
+   */
+  co2Sensor.setMeasCycle(co2Sensor.eCycle_250ms);
+  return true;
+}
+
+/**
+ * Get CO2 reading, returns -1 on error 
  */
 double getCo2() {
-  return 0;
+  double c = -1;
+  
+  co2Sensor.writeBaseLine(0x847B);
+  
+  if(co2Sensor.checkDataReady() == true){
+    c = co2Sensor.getCO2PPM();
+  }
+
+  return c; // -1 on error
 }
 
 
@@ -526,6 +565,28 @@ boolean transmitData(DynamicJsonDocument payload) {
   return true;
 }
 
+/**
+ * Add recorded values to the total, do not store false/failed/invalid values, e.g. -1
+ */
+double addValueToTotal(double avgValue, double newValue, int idx_sensor_count) {
+  if (newValue == -1) {
+    return avgValue;
+  }
+
+  pollEventCountPerSensor[idx_sensor_count] += 1;
+  return avgValue + newValue;
+}
+
+double averageValueByNumberPolls(double value, int idx_sensor_count) {
+  // Ensure we do not divide by 0
+  if (pollEventCountPerSensor[idx_sensor_count] == 0) {
+    return -1;
+  }
+
+  // Otherwise divide total by number of times we sampled this value
+  return value / pollEventCountPerSensor[idx_sensor_count];
+}
+
 void setup() {
   delay(1000);
   
@@ -534,64 +595,59 @@ void setup() {
 
   pmsSerial.begin(9600); // Partical Sensor
 
-  // Setup Hardware
-  if (!setupSHT()) { while(1); } // Temp/Humidity - Die on Error
-  if (!setupLoRa()) { while(1); } // Die on error
+  // Setup Hardware TODO Handle broken sensor!
+  if (!setupSHT()) { /*while(1);*/ } // Temp/Humidity - Die on Error
+  if (!setupCO2()) { /*while(1);*/ }
+  if (!setupLoRa()) { /*while(1);*/ } // Die on error
 }
 
-// Main
-void loop() {
-  // TODO Gather Sensor Data
-
-  // Error reading PMS Data, ignore on this round
-  if (!readPMSdata(&pmsSerial)) {
-    data.pm10_standard = 0;
-    data.pm25_standard = 0;
-    data.pm100_standard = 0; 
-  }
-  
+void loop() {  
+  delay(POLLING_FREQUENCY);
   pollEventCount++;
+
+  // Get values from sensors
+  double instantTemperature = getTemperature(); // Prevent polling of sensors too frequently when debugging
+  double instantHumidity = getHumidity();
+  double instantCo2 = getCo2();
+
+  int instantPPM10, instantPPM25, instantPPM100;
+  if (!readPMSdata(&pmsSerial)) { // Error reading PMS Data, ignore on this round
+    instantPPM10 = instantPPM25 = instantPPM100 = -1; 
+    
+  } else {
+    instantPPM10 = data.pm10_standard;  // Standard (_standard) or Environmental (_env) readings for Particulate Data
+    instantPPM25 = data.pm25_standard;  
+    instantPPM100 = data.pm100_standard;
+  }
   
   if (DEBUG) {
-    Serial.println();
-    Serial.print(String(pollEventCount) + ") ");
-    Serial.print("PM 1.0: "); Serial.print(data.pm10_standard);
-    Serial.print("\t\tPM 2.5: "); Serial.print(data.pm25_standard);
-    Serial.print("\t\tPM 10: "); Serial.print(data.pm100_standard);
-    Serial.print("\t\tTemp: "); Serial.print(getTemperature());
-    Serial.print("\t\tHumidity: "); Serial.print(getHumidity());
-    Serial.print("\t\tCo2: "); Serial.print(getCo2());
+    Serial.println(); Serial.print(String(pollEventCount) + ") "); Serial.print("PM 1.0: "); Serial.print(instantPPM10); Serial.print("\t\tPM 2.5: "); Serial.print(instantPPM25); Serial.print("\t\tPM 10: "); Serial.print(instantPPM100);
+    Serial.print("\t\tTemp: "); Serial.print(instantTemperature); Serial.print("\t\tHumidity: "); Serial.print(instantHumidity); Serial.print("\t\tCo2: "); Serial.print(instantCo2);
   }
 
-  // Add to Average
-  temperature += getTemperature();
-  humidity += getHumidity();
-  co2 += getCo2();
-  ppm10 = ppm10 + data.pm10_standard; // Standard (_standard) or Environmental (_env) readings for Particulate Data
-  ppm25 = ppm25 + data.pm25_standard;
-  ppm100 = ppm100 + data.pm100_standard;
+  // Add to running total, we will divide by the number of times samples later on to get an average over sample period
+  temperature = addValueToTotal(temperature,  instantTemperature, IDX_TEMPERATURE);
+  humidity    = addValueToTotal(humidity,     instantHumidity,    IDX_HUMIDITY);
+  co2         = addValueToTotal(co2,          instantCo2,         IDX_CO2);
+  ppm10       = addValueToTotal(ppm10,        instantPPM10,       IDX_PPM10);
+  ppm25       = addValueToTotal(ppm25,        instantPPM25,       IDX_PPM25);
+  ppm100      = addValueToTotal(ppm100,       instantPPM100,      IDX_PPM100);
 
   // If we should now transmit
   if (pollEventCount >= TX_AFTER_N_READINGS) {
 
     // Average Values over recording period
-    double avgTemperature = temperature / pollEventCount;
-    double avgHumidity = humidity / pollEventCount;
-    double avgCo2 = co2 / pollEventCount;
-    uint32_t avgPpm10 = ppm10 / pollEventCount;
-    uint32_t avgPpm25 = ppm25 / pollEventCount;
-    uint32_t avgPpm100 = ppm100 / pollEventCount;
+    double  avgTemperature  = averageValueByNumberPolls(temperature,  IDX_TEMPERATURE);
+    double  avgHumidity     = averageValueByNumberPolls(humidity,     IDX_HUMIDITY);
+    double  avgCo2          = averageValueByNumberPolls(co2,          IDX_CO2);
+    int     avgPpm10        = averageValueByNumberPolls(ppm10,        IDX_PPM10);
+    int     avgPpm25        = averageValueByNumberPolls(ppm25,        IDX_PPM25);
+    int     avgPpm100       = averageValueByNumberPolls(ppm100,       IDX_PPM100);
 
     if (DEBUG) {
-      Serial.println("");
-      Serial.print("Avg ppm10: "); Serial.print(avgPpm10);
-      Serial.print("\t\tAvg ppm25: "); Serial.print(avgPpm25);
-      Serial.print("\t\tAvg ppm100: "); Serial.print(avgPpm100);
-      Serial.print("\t\tAvg Temp: "); Serial.print(avgTemperature);
-      Serial.print("\t\tAvg Humidity: "); Serial.print(avgHumidity);
-      Serial.print("\t\tAvg Co2: "); Serial.print(avgCo2);
-      Serial.print("\t\tChip ID: "); Serial.println(getSensorUID());
-      Serial.println("");
+      Serial.println(""); Serial.print("Avg ppm10: "); Serial.print(avgPpm10); Serial.print("\t\tAvg ppm25: "); Serial.print(avgPpm25); Serial.print("\t\tAvg ppm100: "); Serial.print(avgPpm100);
+      Serial.print("\t\tAvg Temp: "); Serial.print(avgTemperature); Serial.print("\t\tAvg Humidity: "); Serial.print(avgHumidity); Serial.print("\t\tAvg Co2: "); Serial.print(avgCo2);
+      Serial.print("\t\tChip ID: "); Serial.println(getSensorUID()); Serial.println("");
     }
 
     // Prepare Data For Send
@@ -621,6 +677,4 @@ void loop() {
     Serial.println("[-] Failed to send packet, max retries reached. Aborting");
     return;
   }
-
-  delay(POLLING_FREQUENCY);
 }
