@@ -50,7 +50,7 @@ import pika # pip3 install pika
 sys.path.insert(0, '../')
 
 # SYSTEM CONFIG
-DEBUG = 2
+DEBUG = 1
 API_URL = "https://" + secrets.API_HTTP_BASIC_AUTH + "emiei.4oh4.co/api"
 MAX_TX_RESERVATION_TIME = 2  # Seconds
 LOG_FILE = "Pi_Receiver.log"
@@ -65,7 +65,6 @@ MQ_QUEUE_OUT = 'EMIEI-API-OUT'
 # Configure Pi for LoRa
 BOARD.setup()
 parser = LoRaArgumentParser("Continuous LoRa receiver.")
-
 
 class RxHello(object):
     """JSON Object received from sensor when they transmit a "TX Hello" request to send
@@ -115,27 +114,32 @@ class SensorResponse(object):
     Consumer will pick up message and handle a reliable transmission to the API.
     """
     def send_to_api(self):
-        connection = pika.BlockingConnection(pika.ConnectionParameters(host=MQ_HOST,credentials=pika.PlainCredentials(MQ_USER, MQ_PASS)))
-        channel = connection.channel()
-        channel.exchange_declare(exchange=MQ_EXCHANGE, exchange_type='direct', durable=True, auto_delete=False)
-        channel.queue_declare(queue=MQ_QUEUE_OUT, durable=True, exclusive=False, auto_delete=False)
-        channel.queue_bind(queue=MQ_QUEUE_OUT, exchange=MQ_EXCHANGE, routing_key=MQ_QUEUE_OUT)
+        try:
+            connection = pika.BlockingConnection(pika.ConnectionParameters(host=MQ_HOST,credentials=pika.PlainCredentials(MQ_USER, MQ_PASS)))
+            channel = connection.channel()
+            channel.exchange_declare(exchange=MQ_EXCHANGE, exchange_type='direct', durable=True, auto_delete=False)
+            channel.queue_declare(queue=MQ_QUEUE_OUT, durable=True, exclusive=False, auto_delete=False)
+            channel.queue_bind(queue=MQ_QUEUE_OUT, exchange=MQ_EXCHANGE, routing_key=MQ_QUEUE_OUT)
 
-        queueItem = {
-            "timestamp" : datetime.datetime.today().strftime('%Y-%m-%d_%H-%M-%S'),
-            "URL" : API_URL + "/sensor/reading",
-            "DATA" : self.to_json(),
-            "HEADERS" : {"Content-Type": "Application/json"}
-        }
+            queueItem = {
+                "timestamp" : datetime.datetime.today().strftime('%Y-%m-%d_%H-%M-%S'),
+                "URL" : API_URL + "/sensor/reading",
+                "DATA" : self.to_json(),
+                "HEADERS" : {"Content-Type": "Application/json"}
+            }
 
-        channel.basic_publish(
-            exchange=MQ_EXCHANGE, 
-            routing_key=MQ_QUEUE_OUT, 
-            body=json.dumps(queueItem)
-        )
+            channel.basic_publish(
+                exchange=MQ_EXCHANGE, 
+                routing_key=MQ_QUEUE_OUT, 
+                body=json.dumps(queueItem)
+            )
 
-        ## TODO Ensure this worked, return true/false as appropriate
-        return True
+            return True
+
+        except Exception as e:
+            logging.error("[SensorResponse] Exception: %e" % e)
+            return False
+        
 
 class GatewayMetadata(object):
     """JSON Object received from sensor when they transmit a "TX Payload". Component within SensorResponse(object)
@@ -260,7 +264,7 @@ class LoRaReceiver(LoRa):
         self.set_mode(MODE.RXCONT)
 
     def on_tx_done(self):
-        print("\nTxDone")
+        logging.info("[LoRaReceiver] TxDone")
         # set RX
         self.set_dio_mapping([0, 0, 0, 0, 0, 0])  # RX
         sleep(1)
@@ -269,24 +273,24 @@ class LoRaReceiver(LoRa):
         self.clear_irq_flags(RxDone=1)
 
     def on_cad_done(self):
-        print("\non_CadDone")
-        print(self.get_irq_flags())
+        logging.info("on_CadDone")
+        logging.info(self.get_irq_flags())
 
     def on_rx_timeout(self):
-        print("\non_RxTimeout")
-        print(self.get_irq_flags())
+        logging.info("on_RxTimeout")
+        logging.info(self.get_irq_flags())
 
     def on_valid_header(self):
-        print("\non_ValidHeader")
-        print(self.get_irq_flags())
+        logging.info("on_ValidHeader")
+        logging.info(self.get_irq_flags())
 
     def on_payload_crc_error(self):
-        print("\non_PayloadCrcError")
-        print(self.get_irq_flags())
+        logging.info("on_PayloadCrcError")
+        logging.info(self.get_irq_flags())
 
     def on_fhss_change_channel(self):
-        print("\non_FhssChangeChannel")
-        print(self.get_irq_flags())
+        logging.info("on_FhssChangeChannel")
+        logging.info(self.get_irq_flags())
 
     def receive(self):
         self.reset_ptr_rx()
@@ -308,15 +312,15 @@ class LoRaReceiver(LoRa):
 
 def transmit_object_with_lora(obj):
     if DEBUG > 1:
-        print(obj.to_json())
+        logging.info("[Transmit] %s" % obj.to_json())
 
     _length, _payload = packer.Pack_Str(obj.to_json())
 
     payload = [int(hex(c), 0) for c in _payload]
 
-    sleep(0.2)  # Slight delay before transmitting, else too quick for sensor to start listening
+    sleep(0.1)  # Slight delay before transmitting, else too quick for sensor to start listening
     loraReceiver.transmit(payload)
-    sleep(0.2)
+    sleep(0.1)
 
 
 class RxHelloQueue:
@@ -332,7 +336,7 @@ class RxHelloQueue:
         """Returns true when there is no longer any scheduled transmission due
         Returns false otherwise
         """
-        print("Time Now: ", time(), ", Reserved Until: ", self.reservedUntil)
+        logging.info("[RxHelloQueue] Time Now: %s, Reserved Until: %s" % (time(), self.reservedUntil))
 
         if self.reserved and self.reservedUntil < time():
             self.reserved = False
@@ -431,24 +435,28 @@ def ack_message(sensor_response):
 # When a sensor has data to transmit, it will send a TxHello. 
 # Pick up that message here and decide if we can accept the message at this time.
 def handle_rx_hello(rx_hello_queue, data):
-    print("\n[?] Check for RX Hello")
+    logging.info("[?] Check for RX Hello")
     if DEBUG > 1:
-        print("\nRaw data: %s" % data)
+        logging.info("[i] Raw data: %s" % data)
 
     try:
         rx_hello_json = json.loads(data)
         rx_hello = RxHello(get_gateway_serial(), **rx_hello_json)
 
-    except Exception:
-        print("    Not RX Hello")
+    except Exception as e:
+        logging.error("\t[-] Not RX Hello")
+
+        if DEBUG > 1:
+            logging.error("\t[-] E: %s" % e)
+
         return False
 
-    print("    RX Hello Confirmed!")
+    logging.info("    [+] RX Hello Confirmed!")
 
     # Check I'm not expecting any methods within rx_hello.reservationTime seconds
     if not rx_hello_queue.can_accept():
         rx_hello.set_ok(False)
-        print("[-] RX Hello \"No\" Reply Sent - Reserved by %s for %i seconds"
+        logging.info("    [-] RX Hello \"No\" Reply Sent - Reserved by %s for %i seconds"
               % (rx_hello_queue.sensorID, rx_hello_queue.reservedUntil - time()))
 
     else:
@@ -456,7 +464,7 @@ def handle_rx_hello(rx_hello_queue, data):
 
         # Send "OK" + UID
         rx_hello.set_ok(True)  # We are happy for this sensor to send its data
-        print("[+] RX Hello \"OK\" Reply Sent - %s is permitted to send for %d seconds"
+        logging.info("    [+] RX Hello \"OK\" Reply Sent - %s is permitted to send for %d seconds"
               % (rx_hello.uid, rx_hello.reservationTime))
 
     transmit_object_with_lora(rx_hello)
@@ -465,40 +473,46 @@ def handle_rx_hello(rx_hello_queue, data):
 
 # handle SensorResponse data packet
 def handle_sensor_response_packet(data):
-    print("\n[?] Check for Sensor Response Data")
+    logging.info("[?] Check for Sensor Response Data")
     if DEBUG > 1:
-        print("\nRaw data: %s" % data)
+        logging.info("[i] Raw data: %s" % data)
 
     try:
         parsed = json.loads(data)
         p = SensorResponse(**parsed)
 
     except Exception as e:
-        print("[-] Unable to Parse response, ignoring")
+        logging.info("[-] Unable to Parse response, ignoring")
+
         if DEBUG > 1:
-            print("\tE: %e" % e)
+            logging.error("\t[-] E: %s" % e)
+
         return False
 
-    print("    Sensor Response Data Confirmed!")
+    logging.info("    [+] Sensor Response Data Confirmed!")
 
     if DEBUG > 1:
-        print("    Received Payload: %s" % p.to_json())
+        logging.info("    [+] Received Payload: %s" % p.to_json())
 
     # Send Data To API
-    print("    Sending Data to API")
+    logging.info("    [+] Sending Data to API")
     if p.send_to_api():
-        print("    Sending Sensor Response Ack")
-        ack_message(p)  # TODO Transmit ACK bak to sensor
-        print("[+] Sensor Response Ack Sent")
-    print("[+] Data Sent to API")
+        logging.info("    [+] Data Sent to API")
 
-    sleep(0.2)
+        logging.info("    [+] Sending Sensor Response Ack")
+        ack_message(p) # Transmit ACK bak to sensor
+        logging.info("    [+] Sensor Response Ack Sent")
+
+    else:
+        logging.error("    [-] Failed to send data to API") # No not Ack! Sensor will re-transmit
+
+    sleep(0.1)
     return True
 
 
 # Parse LoRa response, validate, save / transmit
 def handle_incoming_lora_packet(rx_hello_queue, data):
-    print("\n===================\n[i] Packet Incoming")
+    logging.info("[i] Packet Incoming")
 
     """  Handle TX Hello Transmission
           Rx - "I've got data to send!" + UID (From Sensor)
@@ -532,8 +546,8 @@ if __name__ == '__main__':
     loraReceiver.set_pa_config(pa_select=PA_SELECT.PA_BOOST)
     loraReceiver.set_pa_config(max_power=300, output_power=500)  # Default max_power = 10.8dB, output_power  = 4.2dB
 
-    print("[+] Receiver & API Gateway")
-    print("[i] Power Levels:", loraReceiver.get_pa_config(convert_dBm=True))
+    logging.info("[+] Receiver & API Gateway")
+    logging.info("[i] Power Levels: %s" % (loraReceiver.get_pa_config(convert_dBm=True)))
 
     loraReceiver.set_agc_auto_on(1)
     assert (loraReceiver.get_agc_auto_on() == 1)
@@ -549,7 +563,6 @@ if __name__ == '__main__':
         process_list.append(process)
 
     try:
-        # TODO Start Consumer here
         loraReceiver.receive()
 
     except KeyboardInterrupt:
