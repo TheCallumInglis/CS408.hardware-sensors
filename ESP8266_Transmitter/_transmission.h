@@ -89,7 +89,7 @@ boolean clearToSend(int listenDuration) {
  * @return                RX Payload in JSON, null on timeout reached or error
  */
 StaticJsonDocument<1024> listenForAndConsumeMessage(int listenDuration) {
-  int listenUntil = now() + listenDuration;
+  int listenUntil = now() + (listenDuration * 2);
   StaticJsonDocument<1024> json;
 
   // Listen until timeout expires
@@ -139,7 +139,7 @@ StaticJsonDocument<1024> listenForAndConsumeMessage(int listenDuration) {
 boolean listenForTxPayloadAccept(int listenDuration, int messageID) {
   if (DEBUG) { Serial.println("[.] Transmit - Payload - Listening for Ack"); }
 
-  StaticJsonDocument<1024> json = listenForAndConsumeMessage(listenDuration);
+  StaticJsonDocument<1024> json = listenForAndConsumeMessage(listenDuration * 4);
 
   // Timeout, likely TX Payload was not recieved or ack got lost.
   if (json.isNull()) {
