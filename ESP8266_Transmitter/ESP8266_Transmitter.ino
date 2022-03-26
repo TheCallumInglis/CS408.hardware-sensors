@@ -58,7 +58,6 @@ double totalValuePerSensor[NUM_SENSORS] = {0}; // Store reading from each sensor
 SHTSensor sht;                          // Temp / Humidity (SHT) Sensor [ic2]
 SoftwareSerial pmsSerial(2, 3);         // Particle (PMS) Sensor [Serial]
 CCS811 co2Sensor;                       // CO2 Sensor [i2c]
-
 struct pms5003data pmsData; // Struct for PMS Sensor Data
 
 /**
@@ -178,6 +177,7 @@ void packageAndSend() {
   return;
 }
 
+
 /********************************************
  *                Setup Sensor              *
  ********************************************/
@@ -190,7 +190,7 @@ void setup() {
 
   // Setup / Init Hardware
   pmsSerial.begin(9600); // Partical Sensor Start
-  if (!setupSHT(sht)) { /*while(1);*/ }       // Temp/Humidity
+  if (!setupSHT(&sht)) { /*while(1);*/ } // Temp/Humidity
   if (!setupCO2(co2Sensor)) { /*while(1);*/ } // Co2
   if (!setupLoRa()) { while(1); }             // LoRa - Critical Component, die on error
 }
@@ -204,13 +204,14 @@ void loop() {
   pollEventCount++;
 
   // Get values from sensors
-  double instantTemperature = getTemperature(sht); // Prevent polling of sensors too frequently when debugging
-  double instantHumidity = getHumidity(sht);
+  double instantTemperature = getTemperature(&sht); // Prevent polling of sensors too frequently when debugging
+  double instantHumidity = getHumidity(&sht);
   double instantCo2 = getCo2(co2Sensor);
 
-  int instantPPM10, instantPPM25, instantPPM100;
+  int instantPPM10, instantPPM25, instantPPM100 = 0;
   if (!readPMSdata(&pmsSerial, &pmsData)) { // Error reading PMS Data, ignore on this round
     instantPPM10 = instantPPM25 = instantPPM100 = -1; 
+    Serial.print("\n[-] PMS Read Failed");
     
   } else {
     instantPPM10 = pmsData.pm10_standard;  // Standard (_standard) or Environmental (_env) readings for Particulate Data
