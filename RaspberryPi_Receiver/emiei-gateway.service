@@ -1,0 +1,17 @@
+# Place config file in: /lib/systemd/system/emiei-gateway.service
+# Populate User and Group Fields
+# Place Python files in /usr/share/emiei
+
+[Unit]
+Description=EMIEI Gateway Node
+After=multi-user.target
+
+[Service]
+Type=simple
+User=<Target User>
+Group=<Target Group>
+WorkingDirectory=/usr/share/emiei
+ExecStart=/usr/bin/python3 /usr/share/emiei/Pi_Receiver.py -f 433 -b BW125 -s 7
+
+[Install]
+WantedBy=multi-user.target
