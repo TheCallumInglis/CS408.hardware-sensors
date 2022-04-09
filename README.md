@@ -1,12 +1,15 @@
-# Hardware
+# Environmental Monitoring Independent of Existing Infrastructure
+## Gateway & Field Sensor Components
 - Tracking code, requirements, BOM and so on, for delivering the hardware solution 
 
 **Transmitter** 
+- For install instructions See [README](ESP8266_Transmitter/README.md)
 - Gather data from sensors, send to gateway using LoRa
 - No internet connection required
 - CAD Files are provided... [View](Enclosure/README.md)
 
-**Receiver**
+**Gateway/Receiver**
+- For install instructions see [README](RaspberryPi_Receiver/README.md)
 - Collect data from transmitter nodes
 - Parse / verify and upload to project API
 - Either requires internet connection to function, or connection to network hosting the API, may look to allow fully offline/off-grid functionality going forwards
@@ -16,7 +19,7 @@
 | Unit | Cost | Description | Link |
 |------|------|-------------|------|
 | WeMos D1 Mini | £1.58 | Micro Controller | [Buy](https://www.aliexpress.com/item/1005001824235269.html) |
-| Raspberry Pi Model 4 | £x.xx | SBC | [Buy](TODO) |
+| Raspberry Pi Model 4 | £50.00 | SBC | [Buy](https://www.raspberrypi.com/products/raspberry-pi-4-model-b/) |
 | RA-01 / RA-02 | £2.13 | 433MHz SX1278 LoRa Transceiver Modules | [Buy](https://www.aliexpress.com/item/32811847832.html) |
 | PMS5003 | £10.33 | Plantower Laser Air/Partical/Dust Sensor | [Buy](https://www.aliexpress.com/item/32944660534.html) | 
 | SHT30 | £1.23 | Temperature / Humidity Sensor | [Buy](https://www.aliexpress.com/item/4001176687785.html) |

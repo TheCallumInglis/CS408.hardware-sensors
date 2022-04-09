@@ -1,3 +1,6 @@
+# DEPRECIATED
+This component is no longer in use. The files are left here for reference only, and should not be used.
+
 # Receiver Module
 - Gather data from field sensors using LoRa
 - Upload gathered data to API
